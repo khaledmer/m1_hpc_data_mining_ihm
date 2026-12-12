@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from .charts import heatmap
-from .data import DataError
+from .data import DataError, index_columns
 from .experiment import ALGORITHMS, TrainOptions, cross_validate, train_models
 from .models import tree_lines, tree_size
 from .exploration import edit_dialog
@@ -71,6 +71,14 @@ def preprocessing(work):
     recipe, frame = work.recipe, work.frame
     available = [name for name in frame if name != recipe.target]
     numeric = [name for name in available if pd.api.types.is_numeric_dtype(frame[name])]
+    counters = [name for name in index_columns(frame) if name != recipe.target]
+    if counters:
+        names = ', '.join(f'« {name} »' for name in counters)
+        st.info(f'Colonne d’index détectée : {names} ne contient que des numéros de ligne (0, 1, 2…). '
+                'Elle est retirée des attributs par défaut ; vous pouvez la rajouter ci-dessous.' if lang() == 'fr'
+                else f'Index column detected: {names} only holds row numbers (0, 1, 2…). '
+                'It is left out of the attributes by default; you can add it back below.',
+                icon=':material/format_list_numbered:')
     with st.form(f'prepare_{work.version}'):
         panel('Variables explicatives' if lang() == 'fr' else 'Explanatory variables',
               'La cible conserve ses libellés. Les lignes dont la cible est absente sont écartées.' if lang() == 'fr'

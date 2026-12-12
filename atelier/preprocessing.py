@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from .data import DataError, class_label
+from .data import DataError, class_label, index_columns
 
 
 @dataclass(frozen=True)
@@ -23,7 +23,8 @@ class Recipe:
 
     @classmethod
     def default(cls, frame: pd.DataFrame, target: str) -> Recipe:
-        return cls(target, tuple(name for name in frame if name != target))
+        skipped = set(index_columns(frame))
+        return cls(target, tuple(name for name in frame if name != target and name not in skipped))
 
     def validate(self, frame: pd.DataFrame) -> None:
         if self.target not in frame or self.target in self.features:

@@ -50,11 +50,22 @@ def _unwrap(value):
 
 
 def _row_counter(series: pd.Series) -> bool:
+    if len(series) < 2 or pd.api.types.is_bool_dtype(series):
+        return False
     values = pd.to_numeric(series, errors='coerce')
     if values.isna().any():
         return False
     numbers = values.to_numpy(dtype=float)
     return any(np.array_equal(numbers, np.arange(start, start + len(numbers))) for start in (0, 1))
+
+
+def index_columns(frame: pd.DataFrame) -> list[str]:
+    """Colonnes qui ne sont qu'un numéro de ligne (0, 1, 2… ou 1, 2, 3…), comme l'index
+    qu'écrit pandas (« Unnamed: 0 ») avec to_csv sans index=False. Elles n'apportent
+    aucune information aux modèles : l'application les signale et les écarte par défaut."""
+    if frame.shape[1] < 2:
+        return []
+    return [name for name in frame.columns if _row_counter(frame[name])]
 
 
 def _read_csv(content: bytes, separator: str | None) -> tuple[pd.DataFrame, bool]:
@@ -215,10 +226,6 @@ def load_dataset(filename: str, content: bytes, separator: str | None = None) ->
             raise DataError('Choisissez un fichier CSV, Excel (.xlsx ou .xls) ou ARFF.')
     except (UnicodeError, csv.Error) as exc:
         raise DataError('Le texte est illisible. Vérifiez l’encodage et les guillemets du fichier.') from exc
-    # Colonne d'index sans nom laissée par un export pandas : un simple numéro de ligne.
-    for name in list(frame.columns):
-        if re.fullmatch(r'Unnamed: \d+', name) and frame.shape[1] > 1 and _row_counter(frame[name]):
-            frame = frame.drop(columns=name)
     for name in frame:
         series = frame[name].map(lambda v: v.strip() if isinstance(v, str) else v)
         if suffix != '.arff':
@@ -247,6 +254,9 @@ def default_target(frame: pd.DataFrame) -> str:
     canonical = {name.upper(): name for name in frame}
     if {'CHAS', 'MEDV'}.issubset(canonical):
         return canonical['CHAS']
+    skipped = set(index_columns(frame))
+    columns = [name for name in frame.columns if name not in skipped] or list(frame.columns)
+    frame = frame[columns]
     last = frame.columns[-1]
     # Une mesure continue en dernière colonne relève de la régression : on préfère une catégorie.
     if pd.api.types.is_numeric_dtype(frame[last]) and frame[last].nunique() > 20:
