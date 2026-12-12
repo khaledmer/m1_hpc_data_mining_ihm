@@ -225,8 +225,7 @@ def explore(work):
     groups, counts = _group_labels(frame[target])
     left, right = st.columns([1.85, 1], gap='medium')
     with left.container(key='scatter', border=True):
-        counters = set(index_columns(frame))
-        _projection(work, [name for name in numeric if name != target and name not in counters], groups, counts)
+        _projection(work, [name for name in numeric if name != target], groups, counts)
     with right.container(key='balance', border=True):
         panel(t('class_distribution'), f'{t("target")} · {target}')
         _balance(counts)
