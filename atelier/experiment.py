@@ -9,6 +9,7 @@ import pandas as pd
 from .data import DataError
 from .models import DecisionTree, KNearest, NaiveBayes
 from .preprocessing import Processor, Recipe, clean_rows, distinct_rows
+from .i18n import lang
 
 
 ALGORITHMS = {'knn': 'KNN', 'bayes': 'Naïve Bayes', 'c45': 'Arbre C4.5', 'cart': 'Arbre CART'}
@@ -65,11 +66,18 @@ def evaluate(expected, predicted, classes) -> Evaluation:
     recall = divide(true_positive, support)
     specificity = divide(true_negative, matrix.sum() - support)
     f1 = divide(2 * precision * recall, precision + recall)
-    scores = {'Précision': precision, 'Rappel': recall, 'F1': f1, 'Spécificité': specificity}
-    by_class = pd.DataFrame({'Classe': classes, 'Effectif': support, **scores})
+    if lang() == 'en':
+        scores = {'Precision': precision, 'Recall': recall, 'F1': f1, 'Specificity': specificity}
+        by_class = pd.DataFrame({'Class': classes, 'Count': support, **scores})
+    else:
+        scores = {'Précision': precision, 'Rappel': recall, 'F1': f1, 'Spécificité': specificity}
+        by_class = pd.DataFrame({'Classe': classes, 'Effectif': support, **scores})
     accuracy = float(true_positive.sum() / matrix.sum())
-    summary = {'Exactitude': accuracy, **{name: float(values.mean()) for name, values in scores.items()}}
-    weighted = {name: float(np.average(values, weights=support)) for name, values in scores.items()}
+    internal_names = {'Precision': 'Précision', 'Recall': 'Rappel', 'F1': 'F1', 'Specificity': 'Spécificité'}
+    summary = {'Exactitude': accuracy,
+               **{internal_names.get(name, name): float(values.mean()) for name, values in scores.items()}}
+    weighted = {internal_names.get(name, name): float(np.average(values, weights=support))
+                for name, values in scores.items()}
     return Evaluation(matrix, by_class, summary, weighted)
 
 
@@ -129,7 +137,7 @@ def train_models(frame: pd.DataFrame, recipe: Recipe, options: TrainOptions) -> 
         if not matrix_train.shape[1]:
             raise DataError('L’encodage a supprimé toutes les colonnes constantes. Choisissez le one-hot complet ou ajoutez une variable.')
     models, results = {}, {}
-    predictions = pd.DataFrame({'Classe réelle': y_test})
+    predictions = pd.DataFrame({('Actual class' if lang() == 'en' else 'Classe réelle'): y_test})
     for key in options.algorithms:
         if key == 'knn':
             model = KNearest(options.k)
@@ -142,5 +150,7 @@ def train_models(frame: pd.DataFrame, recipe: Recipe, options: TrainOptions) -> 
         predicted = model.predict_proba(x_test).argmax(axis=1)
         models[key] = model
         results[key] = evaluate(test_encoded, predicted, classes)
-        predictions[ALGORITHMS[key]] = classes[predicted]
+        prediction_name = ({'knn': 'KNN', 'bayes': 'Naive Bayes', 'c45': 'C4.5 tree', 'cart': 'CART tree'}
+                           if lang() == 'en' else ALGORITHMS)[key]
+        predictions[prediction_name] = classes[predicted]
     return Run(processor, options, models, results, classes, tuple(y_train.index), tuple(y_test.index), predictions)

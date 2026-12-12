@@ -1,6 +1,7 @@
 """Spécifications Vega-Lite des graphiques, rendues par Streamlit."""
 import pandas as pd
 import streamlit as st
+from .i18n import lang
 
 MINT = '#79dcc0'
 DARK = '#163739'
@@ -23,7 +24,7 @@ def render(data, spec, dark=False):
 def scatter(data, x, y, groups, domain):
     view = data.dropna(subset=[x, y])
     if view.empty:
-        st.html('<div class="panel-sub">Aucune observation ne renseigne ces deux coordonnées.</div>')
+        st.html('<div class="panel-sub">' + ('Aucune observation ne renseigne ces deux coordonnées.' if lang() == 'fr' else 'No observation provides both coordinates.') + '</div>')
         return 0
     if len(view) > 2000:
         view = view.sample(2000, random_state=42)
@@ -36,18 +37,20 @@ def scatter(data, x, y, groups, domain):
                       'color': {'field': 'groupe', 'type': 'nominal', 'legend': None,
                                 'scale': {'domain': domain, 'range': PALETTE[:len(domain)]}},
                       'tooltip': [{'field': 'horizontal', 'title': x}, {'field': 'vertical', 'title': y},
-                                  {'field': 'groupe', 'title': 'Classe'}]}}, dark=True)
+                                  {'field': 'groupe', 'title': 'Classe' if lang() == 'fr' else 'Class'}]}}, dark=True)
     return len(view)
 
 
 def histogram(series, dark=False):
     data = pd.DataFrame({'valeur': series.dropna()})
+    count_title = 'Effectif' if lang() == 'fr' else 'Count'
+    interval_title = 'Intervalle' if lang() == 'fr' else 'Interval'
     render(data, {'height': 170, 'mark': {'type': 'bar', 'color': MINT if dark else '#439e90', 'binSpacing': 2,
                                          'cornerRadiusTopLeft': 3, 'cornerRadiusTopRight': 3},
                   'encoding': {'x': {'field': 'valeur', 'type': 'quantitative', 'bin': {'maxbins': 20}, 'title': series.name},
-                               'y': {'aggregate': 'count', 'type': 'quantitative', 'title': 'Effectif'},
-                               'tooltip': [{'field': 'valeur', 'type': 'quantitative', 'bin': {'maxbins': 20}, 'title': 'Intervalle'},
-                                           {'aggregate': 'count', 'title': 'Effectif'}]}}, dark=dark)
+                               'y': {'aggregate': 'count', 'type': 'quantitative', 'title': count_title},
+                               'tooltip': [{'field': 'valeur', 'type': 'quantitative', 'bin': {'maxbins': 20}, 'title': interval_title},
+                                           {'aggregate': 'count', 'title': count_title}]}}, dark=dark)
 
 
 def boxplot(series):
@@ -75,7 +78,7 @@ def heatmap(matrix, title_x, title_y, correlation=False):
                   'axis': {'labelAngle': -30, 'labelLimit': 160}},
             'y': {'field': 'vertical', 'type': 'nominal', 'sort': list(map(str, matrix.index)), 'title': title_y},
             'tooltip': [{'field': 'vertical', 'title': title_y}, {'field': 'horizontal', 'title': title_x},
-                        {'field': 'texte', 'title': 'Corrélation' if correlation else 'Observations'}]},
+                        {'field': 'texte', 'title': ('Corrélation' if lang() == 'fr' else 'Correlation') if correlation else ('Observations' if lang() == 'fr' else 'Observations')}]},
         'layer': [
             {'mark': {'type': 'rect', 'stroke': 'white', 'strokeWidth': 2, 'cornerRadius': 3},
              'encoding': {'color': {'condition': {'test': 'isValid(datum.valeur)', 'field': 'valeur',

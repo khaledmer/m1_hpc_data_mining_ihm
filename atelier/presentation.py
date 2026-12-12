@@ -5,8 +5,9 @@ import pandas as pd
 import streamlit as st
 
 from .data import DataError, load_dataset
-from .housing import HOUSING
+from .housing import HOUSING, HOUSING_EN
 from .workspace import Workspace
+from .i18n import lang, language_selector, page_name, t
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = {'Exploration': 'scatter_plot', 'Prétraitement': 'tune', 'Classification': 'account_tree',
@@ -14,7 +15,10 @@ PAGES = {'Exploration': 'scatter_plot', 'Prétraitement': 'tune', 'Classificatio
 
 
 def fr(value, digits=0):
-    return f'{value:,.{digits}f}'.replace(',', '\u202f').replace('.', ',')
+    result = f'{value:,.{digits}f}'
+    if lang() == 'fr':
+        return result.replace(',', '\u202f').replace('.', ',')
+    return result
 
 
 def title(text, subtitle):
@@ -47,14 +51,15 @@ def go(page):
     st.session_state.page = page
 
 
-@st.dialog('Importer un jeu de données')
+@st.dialog('Strate')
 def import_dialog():
-    upload = st.file_uploader('Fichier CSV, Excel à une feuille ou ARFF', type=['csv', 'xlsx', 'xls', 'arff'])
-    separators = {'Automatique': None, 'Virgule (,)': ',', 'Point-virgule (;)': ';', 'Tabulation': '\t', 'Barre verticale (|)': '|'}
+    upload = st.file_uploader(t('import_upload'), type=['csv', 'xlsx', 'xls', 'arff'])
+    separators = ({'Automatique': None, 'Virgule (,)': ',', 'Point-virgule (;)': ';', 'Tabulation': '\t', 'Barre verticale (|)': '|'}
+                  if lang() == 'fr' else {'Automatic': None, 'Comma (,)': ',', 'Semicolon (;)': ';', 'Tab': '\t', 'Pipe (|)': '|'})
     separator = None
     if upload and upload.name.lower().endswith('.csv'):
-        separator = separators[st.selectbox('Séparateur du CSV', list(separators))]
-    if st.button('Ouvrir le fichier', type='primary', disabled=upload is None, icon=':material/upload_file:'):
+        separator = separators[st.selectbox(t('csv_separator'), list(separators))]
+    if st.button(t('import_open'), type='primary', disabled=upload is None, icon=':material/upload_file:'):
         try:
             frame = load_dataset(upload.name, upload.getvalue(), separator)
             st.session_state.work = Workspace.open(upload.name, frame, st.session_state.work.version + 1)
@@ -63,46 +68,48 @@ def import_dialog():
         except DataError as exc:
             st.error(str(exc))
     st.divider()
-    st.caption('Le jeu Iris contient 150 fleurs, quatre mesures en centimètres et trois espèces.')
-    if st.button('Charger l’exemple Iris', icon=':material/local_florist:'):
+    st.caption(t('iris_caption'))
+    if st.button(t('import_iris'), icon=':material/local_florist:'):
         st.session_state.work = iris(st.session_state.work.version + 1)
         go('Exploration')
         st.rerun()
 
 
-@st.dialog('Guide du TP1', width='large')
+@st.dialog('Strate', width='large')
 def guide_dialog():
-    section = st.radio('Consulter', ['Parcours de démonstration', 'Dictionnaire Housing'], horizontal=True)
-    if section == 'Dictionnaire Housing':
-        st.write('Boston Housing décrit des secteurs de recensement de l’agglomération de Boston à partir de données historiques. Une ligne correspond à un secteur. MEDV mesure une valeur immobilière médiane en milliers de dollars.')
-        show_table(pd.DataFrame(HOUSING.items(), columns=['Attribut', 'Signification']), height=390)
-        st.caption('Pour l’exercice de classification, CHAS fournit deux classes. La prédiction directe d’un prix MEDV relève de la régression.')
+    section = st.radio(t('guide_consult'), [t('demo'), t('dictionary')], horizontal=True)
+    if section == t('dictionary'):
+        st.write(t('housing_description'))
+        housing = HOUSING_EN if lang() == 'en' else HOUSING
+        show_table(pd.DataFrame(housing.items(), columns=[t('housing_attribute'), t('housing_meaning')]), height=390)
+        st.caption(t('housing_warning'))
     else:
-        st.markdown('1. Ouvrez **Exploration**. Vérifiez la cible, les cinq premières lignes, les types et les graphiques du TP1.\n2. Dans **Prétraitement**, choisissez les transformations et comparez les données avant et après.\n3. Dans **Classification**, sélectionnez les modèles et la taille du jeu de test.\n4. Dans **Évaluation**, lisez la matrice de confusion et le rappel de chaque classe.\n5. Dans **Prédiction**, saisissez une observation dans ses unités d’origine.')
+        st.markdown(t('guide_steps'))
 
 
 def sidebar(work):
     with st.sidebar:
+        language_selector()
         st.html('<div class="brand"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span>'
-                '<div><div class="brand-name">Strate<b>.</b></div><div class="brand-sub">Atelier de data mining</div></div></div>')
-        st.html('<div class="side-section">Espace de travail</div>')
+                f'<div><div class="brand-name">Strate<b>.</b></div><div class="brand-sub">{escape(t("brand_subtitle"))}</div></div></div>')
+        st.html(f'<div class="side-section">{escape(t("workspace"))}</div>')
         with st.container(key='navigation'):
             for page, icon in PAGES.items():
-                st.button(page, icon=f':material/{icon}:', key=f'nav_{page}',
+                st.button(page_name(page), icon=f':material/{icon}:', key=f'nav_{page}',
                           type='primary' if st.session_state.page == page else 'secondary',
                           on_click=go, args=(page,), use_container_width=True)
         st.html(f'<div class="side-file"><span class="filemark" aria-hidden="true">▤</span><div>'
-                f'<strong>{escape(work.filename)}</strong><small>{fr(len(work.frame))} lignes · {len(work.frame.columns)} colonnes</small></div></div>')
-        if st.button('Guide du TP1', icon=':material/menu_book:', use_container_width=True):
+                f'<strong>{escape(work.filename)}</strong><small>{fr(len(work.frame))} ' + ('lignes' if lang() == 'fr' else 'rows') + f' · {len(work.frame.columns)} ' + ('colonnes' if lang() == 'fr' else 'columns') + '</small></div></div>')
+        if st.button(t('guide'), icon=':material/menu_book:', use_container_width=True):
             guide_dialog()
-    current = escape(st.session_state.page)
-    st.html(f'<div class="contextbar"><span>Atelier de data mining <span class="slash">/</span> <strong>{current}</strong></span>'
-            '<span class="session-tag"><i></i> Session active</span></div>')
+    current = escape(page_name(st.session_state.page))
+    st.html(f'<div class="contextbar"><span>{escape(t("brand_subtitle"))} <span class="slash">/</span> <strong>{current}</strong></span>'
+            f'<span class="session-tag"><i></i> {escape(t("session"))}</span></div>')
 
 
 def target_picker(work, key):
     names = work.frame.columns.tolist()
-    selected = st.selectbox('Variable cible', names, index=names.index(work.recipe.target), key=f'{key}_{work.version}')
+    selected = st.selectbox(t('target'), names, index=names.index(work.recipe.target), key=f'{key}_{work.version}')
     if selected != work.recipe.target:
         work.revise(work.frame, selected)
         st.rerun()

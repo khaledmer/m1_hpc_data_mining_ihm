@@ -11,6 +11,7 @@ from .experiment import ALGORITHMS, TrainOptions, train_models
 from .exploration import edit_dialog
 from .preprocessing import Recipe
 from .presentation import fr, go, metrics, panel, show_table, target_picker, title
+from .i18n import lang, t
 
 MISSING = {'median': 'Médiane', 'mean': 'Moyenne', 'mode': 'Mode', 'drop': 'Supprimer les lignes incomplètes'}
 SCALING = {'standard': 'Z-score', 'minmax': 'Min–max', 'none': 'Aucune'}
@@ -21,102 +22,153 @@ DESCRIPTIONS = {'knn': 'Vote des K voisins les plus proches selon la distance eu
                 'c45': 'Rapport de gain, seuils numériques et branches par modalité.',
                 'cart': 'Partitions binaires choisies par diminution de l’impureté de Gini.'}
 
+DESCRIPTIONS_EN = {'knn': 'Vote from the K nearest neighbours using Euclidean distance.',
+                   'bayes': 'Conditional probabilities by class, with Gaussian densities for measurements.',
+                   'c45': 'Gain ratio, numeric thresholds, and modality branches.',
+                   'cart': 'Binary partitions chosen by reducing Gini impurity.'}
+
+
+def missing_map():
+    if lang() == 'en':
+        return {'median': 'Median', 'mean': 'Mean', 'mode': 'Mode', 'drop': 'Remove incomplete rows'}
+    return MISSING
+
+
+def scaling_map():
+    if lang() == 'en':
+        return {'standard': 'Z-score', 'minmax': 'Min–max', 'none': 'None'}
+    return SCALING
+
+
+def encoding_map():
+    if lang() == 'en':
+        return {'reference': 'One-hot · first modality removed', 'onehot': 'One-hot · all modalities',
+                'ordinal': 'Ordinal codes', 'native': 'Keep modalities in preview'}
+    return ENCODING
+
+
+def algorithm_map():
+    if lang() == 'en':
+        return {'knn': 'KNN', 'bayes': 'Naive Bayes', 'c45': 'C4.5 tree', 'cart': 'CART tree'}
+    return ALGORITHMS
+
 
 def _choice(label, mapping, value):
-    return st.selectbox(label, list(mapping), format_func=mapping.get, index=list(mapping).index(value))
+    labels = list(mapping.values())
+    selected = st.selectbox(label, labels, index=labels.index(mapping[value]))
+    return next(key for key, label in mapping.items() if label == selected)
 
 
 def preprocessing(work):
-    title('Prétraitement des données', 'Choisissez les variables et les transformations à appliquer à votre jeu de données.')
+    title(t('preprocess_title'), t('preprocess_subtitle'))
     left, right = st.columns([2, 1], vertical_alignment='bottom')
     with left:
         target_picker(work, 'prep_target')
     with right:
-        if st.button('Corriger types et modalités', icon=':material/edit:'):
+        if st.button(t('edit_types_modalities'), icon=':material/edit:'):
             edit_dialog(work)
     recipe, frame = work.recipe, work.frame
     available = [name for name in frame if name != recipe.target]
     numeric = [name for name in available if pd.api.types.is_numeric_dtype(frame[name])]
     with st.form(f'prepare_{work.version}'):
-        panel('Variables explicatives', 'La cible conserve ses libellés. Les lignes dont la cible est absente sont écartées.')
-        chosen = st.multiselect('Attributs à conserver', available, default=list(recipe.features))
+        panel('Variables explicatives' if lang() == 'fr' else 'Explanatory variables',
+              'La cible conserve ses libellés. Les lignes dont la cible est absente sont écartées.' if lang() == 'fr'
+              else 'The target keeps its labels. Rows with no target are removed.')
+        chosen = st.multiselect('Attributs à conserver' if lang() == 'fr' else 'Attributes to keep',
+                                available, default=list(recipe.features))
         left, right = st.columns(2)
         with left:
-            missing = _choice('Valeurs numériques manquantes', MISSING, recipe.missing)
-            st.caption('Pour une variable catégorielle, l’imputation utilise sa modalité la plus fréquente.')
-            encoding = _choice('Encodage des catégories', ENCODING, recipe.encoding)
-            st.caption('C4.5 et Bayes gardent les modalités. KNN et CART utilisent le codage choisi, ou le one-hot complet si l’aperçu conserve les libellés.')
-            dedup = st.checkbox('Supprimer les doublons', value=recipe.deduplicate,
-                                help='Vérification avant et après imputation sur les attributs retenus et la cible.')
+            missing = _choice('Valeurs numériques manquantes' if lang() == 'fr' else 'Missing numeric values',
+                              missing_map(), recipe.missing)
+            st.caption('Pour une variable catégorielle, l’imputation utilise sa modalité la plus fréquente.' if lang() == 'fr'
+                       else 'For a categorical variable, imputation uses the most frequent modality.')
+            encoding = _choice('Encodage des catégories' if lang() == 'fr' else 'Categorical encoding',
+                               encoding_map(), recipe.encoding)
+            st.caption('C4.5 et Bayes gardent les modalités. KNN et CART utilisent le codage choisi, ou le one-hot complet si l’aperçu conserve les libellés.' if lang() == 'fr'
+                       else 'C4.5 and Bayes keep modalities. KNN and CART use the selected encoding, or full one-hot if the preview keeps labels.')
+            dedup = st.checkbox('Supprimer les doublons' if lang() == 'fr' else 'Remove duplicates',
+                                value=recipe.deduplicate)
         with right:
-            scaling = _choice('Normalisation', SCALING, recipe.scaling)
-            scales = st.multiselect('Attributs à normaliser', numeric,
+            scaling = _choice('Normalisation' if lang() == 'fr' else 'Scaling', scaling_map(), recipe.scaling)
+            scales = st.multiselect('Attributs à normaliser' if lang() == 'fr' else 'Attributes to scale', numeric,
                                     default=numeric if recipe.scale_columns is None else list(recipe.scale_columns))
-            clip = st.checkbox('Borner les valeurs aberrantes par l’IQR', value=recipe.clip,
-                               help='Ramène les valeurs hors bornes à Q1 − 1,5 × IQR ou Q3 + 1,5 × IQR.')
-            clips = st.multiselect('Attributs pour le bornage IQR', numeric,
+            clip = st.checkbox('Borner les valeurs aberrantes par l’IQR' if lang() == 'fr' else 'Cap outliers using IQR',
+                               value=recipe.clip)
+            clips = st.multiselect('Attributs pour le bornage IQR' if lang() == 'fr' else 'Attributes for IQR capping', numeric,
                                    default=numeric if recipe.clip_columns is None else list(recipe.clip_columns))
-        apply = st.form_submit_button('Appliquer le prétraitement', type='primary', icon=':material/tune:')
+        apply = st.form_submit_button(t('apply_preprocessing'), type='primary', icon=':material/tune:')
     if apply:
         scale_columns = None if set(scales) == set(numeric) else tuple(scales)
         clip_columns = None if set(clips) == set(numeric) else tuple(clips)
         selected = Recipe(recipe.target, tuple(chosen), missing, scaling, encoding, dedup, clip, scale_columns, clip_columns)
         try:
             work.apply(selected)
-            st.success('Prétraitement appliqué.')
+            st.success('Prétraitement appliqué.' if lang() == 'fr' else 'Preprocessing applied.')
         except DataError as exc:
             st.error(str(exc))
     if work.prepared is None:
-        st.caption('L’aperçu descriptif est calculé à l’application des choix. Lors de l’entraînement, chaque règle est recalculée sur le lot d’apprentissage.')
+        st.caption(t('preview_caption'))
         return
     result = work.prepared
     raw = frame[[*work.recipe.features, work.recipe.target]]
-    panel('Vérification avant et après', 'L’aperçu descriptif utilise toutes les lignes étiquetées. Les modèles repartent des données avant transformation.')
+    panel(t('before_after'), t('before_after_subtitle'))
     def summarize(data):
         return [len(data), data.shape[1], int(data.isna().sum().sum()), int(data.duplicated().sum())]
-    show_table(pd.DataFrame({'Indicateur': ['Observations', 'Attributs avec cible', 'Valeurs manquantes', 'Doublons'],
-                             'Avant': summarize(raw), 'Après': summarize(result)}))
-    with st.expander('Valeurs manquantes par attribut, avant et après'):
+    show_table(pd.DataFrame({
+        t('indicator'): [t('observations'), 'Attributs avec cible' if lang() == 'fr' else 'Attributes with target',
+                         t('missing_values'), 'Doublons' if lang() == 'fr' else 'Duplicates'],
+        t('before'): summarize(raw), t('after'): summarize(result)}))
+    with st.expander(t('before_after_missing')):
         before, after = raw.isna().sum(), result.isna().sum()
-        show_table(pd.concat([before.rename('Avant'), after.rename('Après')], axis=1).rename_axis('Attribut').reset_index())
-        st.caption('Une case vide signale un attribut ajouté ou retiré par l’encodage.')
+        show_table(pd.concat([before.rename(t('before')), after.rename(t('after'))], axis=1).rename_axis(t('attribute')).reset_index())
+        st.caption(t('encoded_note'))
     show_table(result, index=True, height=300)
     left, right = st.columns(2)
     with left:
-        st.download_button('Télécharger le CSV préparé', result.to_csv(index=False).encode('utf-8-sig'),
+        st.download_button(t('download_prepared'), result.to_csv(index=False).encode('utf-8-sig'),
                            file_name='donnees_preparees.csv', mime='text/csv', icon=':material/download:')
     with right:
-        st.button('Passer à la classification', icon=':material/arrow_forward:', on_click=go, args=('Classification',))
+        st.button(t('next_classification'), icon=':material/arrow_forward:', on_click=go, args=('Classification',))
 
 
 def classification(work):
-    title('Classification', 'Entraînez les algorithmes sur un lot commun pour comparer leurs prédictions.')
+    title(t('classification_title'), t('classification_subtitle'))
     target_picker(work, 'class_target')
     recipe = work.recipe
-    st.caption(f'{work.filename} · {len(recipe.features)} variable(s) explicative(s) · Imputation : {MISSING[recipe.missing]} · Normalisation : {SCALING[recipe.scaling]}')
+    imputation_label = missing_map()[recipe.missing]
+    scaling_label = scaling_map()[recipe.scaling]
+    st.caption(f'{work.filename} · {len(recipe.features)} ' + ('variable(s) explicative(s)' if lang() == 'fr' else 'explanatory variable(s)') +
+               (' · Imputation : ' if lang() == 'fr' else ' · Imputation: ') + imputation_label +
+               (' · Normalisation : ' if lang() == 'fr' else ' · Scaling: ') + scaling_label)
     options = work.run.options if work.run is not None else TrainOptions()
     with st.form(f'train_{work.version}'):
-        panel('Algorithmes à entraîner')
+        panel(t('algorithms'))
         chosen = []
         for pair in [('knn', 'bayes'), ('c45', 'cart')]:
             for column, key in zip(st.columns(2), pair):
                 with column.container(border=True):
-                    if st.checkbox(ALGORITHMS[key], value=key in options.algorithms):
+                    if st.checkbox(algorithm_map()[key], value=key in options.algorithms):
                         chosen.append(key)
-                    st.caption(DESCRIPTIONS[key])
-        panel('Protocole expérimental', 'La séparation stratifiée conserve au moins une observation de chaque classe dans chaque lot.')
+                    st.caption(DESCRIPTIONS_EN[key] if lang() == 'en' else DESCRIPTIONS[key])
+        panel(t('experimental_protocol'), t('protocol_caption'))
         left, right = st.columns(2)
         with left:
-            percent = st.slider('Part du jeu de test (%)', 10, 50, options.test_percent, step=1)
-            k = st.number_input('Nombre de voisins K', 1, 10000, options.k, step=1)
+            percent = st.slider('Part du jeu de test (%)' if lang() == 'fr' else 'Test-set proportion (%)',
+                                10, 50, options.test_percent, step=1)
+            k = st.number_input('Nombre de voisins K' if lang() == 'fr' else 'Number of neighbours K',
+                                1, 10000, options.k, step=1)
         with right:
-            seed = st.number_input('Graine aléatoire', 0, 2**32 - 1, options.seed, step=1)
-            depth = st.number_input('Profondeur maximale des arbres', 1, 24, options.depth, step=1)
-        prune = st.checkbox('Élagage pessimiste de C4.5', value=options.prune)
-        submit = st.form_submit_button('Entraîner les modèles', type='primary', icon=':material/play_arrow:')
+            seed = st.number_input('Graine aléatoire' if lang() == 'fr' else 'Random seed',
+                                   0, 2**32 - 1, options.seed, step=1)
+            depth = st.number_input('Profondeur maximale des arbres' if lang() == 'fr' else 'Maximum tree depth',
+                                    1, 24, options.depth, step=1)
+        prune = st.checkbox('Élagage pessimiste de C4.5' if lang() == 'fr' else 'C4.5 pessimistic pruning',
+                            value=options.prune)
+        submit = st.form_submit_button(t('train_models'), type='primary', icon=':material/play_arrow:')
     if submit:
         try:
-            with st.spinner('Entraînement et évaluation sur le jeu de test…'):
+            with st.spinner('Entraînement et évaluation sur le jeu de test…' if lang() == 'fr'
+                            else 'Training and evaluating on the test set…'):
                 run = train_models(work.frame, recipe, TrainOptions(tuple(chosen), percent, seed, k, depth, prune))
         except DataError as exc:
             st.error(str(exc))
@@ -126,66 +178,94 @@ def classification(work):
             go('Évaluation')
             st.rerun()
     if work.run is not None:
-        st.button('Consulter les résultats', icon=':material/bar_chart:', on_click=go, args=('Évaluation',))
+        st.button(t('view_results'), icon=':material/bar_chart:', on_click=go, args=('Évaluation',))
 
 
 def _needs_model():
-    st.info('Entraînez un modèle pour utiliser cet écran.')
-    st.button('Ouvrir la classification', type='primary', icon=':material/account_tree:', on_click=go, args=('Classification',))
+    st.info(t('no_model'))
+    st.button(t('open_classification'), type='primary', icon=':material/account_tree:', on_click=go, args=('Classification',))
 
 
 def evaluation(work):
-    title('Évaluation des modèles', 'Comparez les résultats sur le jeu de test et examinez les erreurs classe par classe.')
+    title(t('evaluation_title'), t('evaluation_subtitle'))
     run = work.run
     if run is None:
         _needs_model()
         return
-    st.caption(f'{work.filename} · Cible : {work.recipe.target} · {len(run.train_indices)} observations d’apprentissage · {len(run.test_indices)} de test · Graine {run.options.seed}')
+    st.caption(f'{work.filename} · {t("target")} : {work.recipe.target} · {len(run.train_indices)} ' +
+               ('observations d’apprentissage' if lang() == 'fr' else 'training observations') + ' · ' +
+               f'{len(run.test_indices)} ' + ('observations de test' if lang() == 'fr' else 'test observations') +
+               (' · Graine ' if lang() == 'fr' else ' · Seed ') + str(run.options.seed))
     with st.container(border=True):
-        panel('Comparaison sur le jeu de test', 'Les scores sont exprimés en pourcentage. Les moyennes macro donnent le même poids à chaque classe.')
+        panel(t('test_comparison'), t('test_comparison_caption'))
         comparison = []
         for key, result in run.results.items():
-            scores = {('Exactitude (%)' if name == 'Exactitude' else f'{name} macro (%)'): round(100 * value, 2)
-                      for name, value in result.summary.items()}
-            comparison.append({'Modèle': ALGORITHMS[key], **scores})
+            names = {
+                'Exactitude': 'Accuracy (%)' if lang() == 'en' else 'Exactitude (%)',
+                'Précision': 'Precision macro (%)' if lang() == 'en' else 'Précision macro (%)',
+                'Rappel': 'Recall macro (%)' if lang() == 'en' else 'Rappel macro (%)',
+                'F1': 'F1 macro (%)',
+                'Spécificité': 'Specificity macro (%)' if lang() == 'en' else 'Spécificité macro (%)',
+            }
+            scores = {names[name]: round(100 * value, 2) for name, value in result.summary.items()}
+            comparison.append({('Modèle' if lang() == 'fr' else 'Model'): algorithm_map()[key], **scores})
         show_table(pd.DataFrame(comparison))
-    selected = st.selectbox('Modèle à examiner', list(run.models), format_func=ALGORITHMS.get)
+    selected = st.selectbox(t('model_to_inspect'), list(run.models), format_func=algorithm_map().get)
     result = run.results[selected]
     correct = int(np.trace(result.matrix))
-    metrics([('Bonnes prédictions', fr(correct), '✓'), ('Erreurs', fr(result.matrix.sum() - correct), '×'),
-             ('Exactitude', f'{fr(100 * result.summary["Exactitude"], 1)} %', '◎'),
+    metrics([('Bonnes prédictions' if lang() == 'fr' else 'Correct predictions', fr(correct), '✓'),
+             ('Erreurs' if lang() == 'fr' else 'Errors', fr(result.matrix.sum() - correct), '×'),
+             ('Exactitude' if lang() == 'fr' else 'Accuracy', f'{fr(100 * result.summary["Exactitude"], 1)} %', '◎'),
              ('F1 macro', f'{fr(100 * result.summary["F1"], 1)} %', '∴')])
-    panel('Matrice de confusion', 'Chaque ligne correspond à la classe réelle et chaque colonne à la classe prédite.')
+    panel(t('confusion_matrix'), t('confusion_caption'))
     matrix = pd.DataFrame(result.matrix, index=run.classes, columns=run.classes)
     if len(run.classes) <= 25:
-        heatmap(matrix, 'Classe prédite', 'Classe réelle')
+        heatmap(matrix, t('predicted_axis'), t('actual_axis'))
     else:
         show_table(matrix, index=True)
-    panel('Métriques par classe')
+    panel(t('metrics_by_class'))
     detail = result.by_class.copy()
     score_cols = ['Précision', 'Rappel', 'F1', 'Spécificité']
+    if lang() == 'en':
+        detail = detail.rename(columns={'Classe': 'Class', 'Effectif': 'Count',
+                                        'Précision': 'Precision', 'Rappel': 'Recall',
+                                        'Spécificité': 'Specificity'})
+        score_cols = ['Precision', 'Recall', 'F1', 'Specificity']
     for name in score_cols:
         detail[f'{name} (%)'] = (100 * detail.pop(name)).round(2)
     show_table(detail)
-    with st.expander('Moyennes pondérées et prédictions du test'):
-        show_table(pd.DataFrame([{f'{name} pondéré (%)': round(100 * value, 2) for name, value in result.weighted.items()}]))
+    with st.expander(t('weighted_expander')):
+        weighted_names = {'Précision': 'Precision weighted (%)', 'Rappel': 'Recall weighted (%)',
+                          'F1': 'F1 weighted (%)', 'Spécificité': 'Specificity weighted (%)'}
+        show_table(pd.DataFrame([{
+            weighted_names[name] if lang() == 'en' else f'{name} pondéré (%)': round(100 * value, 2)
+            for name, value in result.weighted.items()}]))
+        if lang() == 'en':
+            run.predictions = run.predictions.rename(columns={'Classe réelle': 'Actual class',
+                                                               'Arbre C4.5': 'C4.5 tree',
+                                                               'Arbre CART': 'CART tree',
+                                                               'Naïve Bayes': 'Naive Bayes',
+                                                               'KNN': 'KNN'})
         show_table(run.predictions, index=True)
-        st.caption('Une moyenne pondérée attribue à chaque classe un poids proportionnel à son effectif réel dans le test. Une division par zéro contribue un score de 0.')
-    st.button('Saisir une observation', type='primary', icon=':material/arrow_forward:', on_click=go, args=('Prédiction',))
+        st.caption(t('weighted_caption'))
+    st.button(t('enter_observation'), type='primary', icon=':material/arrow_forward:', on_click=go, args=('Prédiction',))
 
 
 def prediction(work):
-    title('Prédire une classe', 'Saisissez les valeurs d’une observation dans les unités du fichier importé.')
+    title(t('prediction_title'), t('prediction_subtitle'))
     run = work.run
     if run is None:
         _needs_model()
         return
-    model = st.selectbox('Modèle entraîné', list(run.models), format_func=ALGORITHMS.get)
-    example = st.toggle('Préremplir avec la première observation du test', key=f'example_{work.version}')
+    model = st.selectbox('Modèle entraîné' if lang() == 'fr' else 'Trained model',
+                         list(run.models), format_func=ALGORITHMS.get)
+    example = st.toggle('Préremplir avec la première observation du test' if lang() == 'fr'
+                        else 'Prefill with the first test observation', key=f'example_{work.version}')
     first = work.frame.loc[run.test_indices[0]]
     values = {}
     with st.form(f'predict_{work.version}_{model}_{example}'):
-        panel('Nouvelle observation', f'Cible à prédire · {work.recipe.target}')
+        panel('Nouvelle observation' if lang() == 'fr' else 'New observation',
+              f'{t("target")} · {work.recipe.target}')
         columns = st.columns(2)
         for index, name in enumerate(work.recipe.features):
             with columns[index % 2]:
@@ -193,21 +273,28 @@ def prediction(work):
                 field_key = f'input_{work.version}_{model}_{example}_{index}'
                 if name in run.processor.numeric:
                     values[name] = st.number_input(name, value=float(original) if original is not None else None,
-                                                   format='%.6f', placeholder='Saisir un nombre', key=field_key)
+                                                   format='%.6f',
+                                                   placeholder='Saisir un nombre' if lang() == 'fr' else 'Enter a number',
+                                                   key=field_key)
                 else:
                     levels = list(run.processor.levels[name])
                     if original is not None and original not in levels:
                         levels.append(original)
                     values[name] = st.selectbox(name, levels, index=levels.index(original) if original is not None else None,
-                                                accept_new_options=True, placeholder='Choisir ou saisir une modalité', key=field_key)
+                                                accept_new_options=True,
+                                                placeholder='Choisir ou saisir une modalité' if lang() == 'fr'
+                                                else 'Choose or enter a modality', key=field_key)
         if work.recipe.missing != 'drop':
-            st.caption('Une case vide utilise la valeur d’imputation apprise. Renseignez au moins un attribut pour prédire.')
-        submit = st.form_submit_button('Prédire la classe', type='primary', icon=':material/my_location:')
+            st.caption('Une case vide utilise la valeur d’imputation apprise. Renseignez au moins un attribut pour prédire.' if lang() == 'fr'
+                       else 'A blank field uses the learned imputation value. Enter at least one attribute to predict.')
+        submit = st.form_submit_button('Prédire la classe' if lang() == 'fr' else 'Predict class',
+                                       type='primary', icon=':material/my_location:')
     if submit:
         st.session_state.pop('last_prediction', None)
         try:
             if all(value is None for value in values.values()):
-                raise DataError('Renseignez au moins un attribut de la nouvelle observation.')
+                raise DataError('Renseignez au moins un attribut de la nouvelle observation.' if lang() == 'fr'
+                                 else 'Enter at least one attribute for the new observation.')
             label, scores = run.predict(model, values)
             st.session_state.last_prediction = (id(run), model, example, label, scores)
         except DataError as exc:
@@ -215,11 +302,13 @@ def prediction(work):
     previous = st.session_state.get('last_prediction')
     if previous and previous[:3] == (id(run), model, example):
         _, _, _, label, scores = previous
-        st.html(f'<div class="result-class"><small>Classe prédite · {escape(ALGORITHMS[model])}</small><strong>{escape(str(label))}</strong></div>')
-        show_table(pd.DataFrame({'Classe': scores.index, 'Score du modèle (%)': (100 * scores.values).round(2)}))
+        predicted_label = 'Classe prédite' if lang() == 'fr' else 'Predicted class'
+        st.html(f'<div class="result-class"><small>{predicted_label} · {escape(ALGORITHMS[model])}</small><strong>{escape(str(label))}</strong></div>')
+        show_table(pd.DataFrame({'Classe' if lang() == 'fr' else 'Class': scores.index,
+                                 'Score du modèle (%)' if lang() == 'fr' else 'Model score (%)': (100 * scores.values).round(2)}))
         if model == 'knn':
-            st.caption('Les scores correspondent aux proportions de votes parmi les K voisins.')
+            st.caption(t('knn_scores'))
         elif model in {'cart', 'c45'}:
-            st.caption('Les scores correspondent aux fréquences des classes dans le nœud atteint.')
+            st.caption(t('tree_scores'))
         else:
-            st.caption('Les scores sont les probabilités a posteriori estimées par Naïve Bayes.')
+            st.caption(t('bayes_scores'))

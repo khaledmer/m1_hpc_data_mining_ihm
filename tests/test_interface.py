@@ -6,6 +6,15 @@ from pathlib import Path
 
 @unittest.skipUnless(find_spec('streamlit'), 'Le paquet Streamlit est requis pour AppTest.')
 class InterfaceTest(unittest.TestCase):
+    def test_language_switch_updates_navigation(self):
+        from streamlit.testing.v1 import AppTest
+        app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py'), default_timeout=30).run()
+        language = next(w for w in app.selectbox if w.label == 'Langue')
+        language.select('English').run()
+        self.assertEqual(app.session_state['language'], 'en')
+        self.assertIsNotNone(next((b for b in app.button if b.label == 'Preprocessing'), None))
+        self.assertIsNone(next((b for b in app.button if b.label == 'Prétraitement'), None))
+
     def test_demo_from_exploration_to_prediction(self):
         from streamlit.testing.v1 import AppTest
         app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py'), default_timeout=30).run()

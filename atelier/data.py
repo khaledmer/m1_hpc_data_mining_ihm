@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from .i18n import lang
 
 
 class DataError(ValueError):
@@ -233,15 +234,21 @@ def describe_variables(frame: pd.DataFrame) -> pd.DataFrame:
         observed = values.dropna()
         has_measures = numeric and not observed.empty
         mode = values.mode()
+        fr = lang() == 'fr'
         rows.append({
-            'Variable': name, 'Type': 'Numérique' if numeric else 'Catégorielle',
-            'Non nulles': int(values.count()), 'Manquantes': int(values.isna().sum()), 'Distinctes': values.nunique(),
-            'Minimum': observed.min() if has_measures else None, 'Médiane': observed.median() if has_measures else None,
+            'Variable' if fr else 'Attribute': name,
+            'Type': 'Numérique' if fr and numeric else 'Catégorielle' if fr else 'Numeric' if numeric else 'Categorical',
+            'Non nulles' if fr else 'Non-null': int(values.count()),
+            'Manquantes' if fr else 'Missing': int(values.isna().sum()),
+            'Distinctes' if fr else 'Distinct': values.nunique(),
+            'Minimum': observed.min() if has_measures else None,
+            'Médiane' if fr else 'Median': observed.median() if has_measures else None,
             'Q1': observed.quantile(.25) if has_measures else None, 'Q3': observed.quantile(.75) if has_measures else None,
-            'Moyenne': observed.mean() if has_measures else None, 'Maximum': observed.max() if has_measures else None,
-            'Écart-type': observed.std() if has_measures and len(observed) > 1 else None,
+            'Moyenne' if fr else 'Mean': observed.mean() if has_measures else None,
+            'Maximum': observed.max() if has_measures else None,
+            'Écart-type' if fr else 'Std. deviation': observed.std() if has_measures and len(observed) > 1 else None,
             'Mode': class_label(mode[0]) if len(mode) else None,
-            'Fréquence du mode': int((values == mode[0]).sum()) if len(mode) else 0,
+            'Fréquence du mode' if fr else 'Mode frequency': int((values == mode[0]).sum()) if len(mode) else 0,
         })
     return pd.DataFrame(rows)
 
@@ -264,13 +271,18 @@ def correct_types(frame: pd.DataFrame, quantitative: list[str]) -> pd.DataFrame:
 
 def outlier_summary(frame: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
     rows = []
+    fr = lang() == 'fr'
     for name in columns:
         series = frame[name].dropna()
         q1, q3 = series.quantile([.25, .75])
         width = 1.5 * (q3 - q1)
         lower, upper = q1 - width, q3 + width
         outside = (series < lower) | (series > upper)
-        rows.append({'Variable': name, 'Min': series.min(), 'Q1': q1, 'Médiane': series.median(),
-                     'Q3': q3, 'Max': series.max(), 'Borne basse': lower, 'Borne haute': upper,
-                     'Hors bornes': int(outside.sum())})
+        rows.append({
+            'Variable' if fr else 'Attribute': name,
+            'Min': series.min(), 'Q1': q1, 'Médiane' if fr else 'Median': series.median(),
+            'Q3': q3, 'Max': series.max(),
+            'Borne basse' if fr else 'Lower bound': lower,
+            'Borne haute' if fr else 'Upper bound': upper,
+            'Hors bornes' if fr else 'Outside bounds': int(outside.sum())})
     return pd.DataFrame(rows)
