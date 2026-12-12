@@ -89,3 +89,24 @@ def heatmap(matrix, title_x, title_y, correlation=False):
             {'mark': {'type': 'text', 'fontSize': 12, 'fontWeight': 600}, 'encoding': {
                 'text': {'field': 'texte', 'type': 'nominal'},
                 'color': {'condition': {'test': f'abs(datum.valeur) > {threshold}', 'value': 'white'}, 'value': '#213c43'}}}]})
+
+
+def confusion_table(matrix, title_x, title_y):
+    """Matrice de confusion en HTML : rendu statique, toujours fidèle au modèle choisi."""
+    from html import escape
+    values = matrix.to_numpy()
+    top = max(1, int(values.max()))
+
+    def cell(value):
+        share = value / top
+        red, green, blue = (int(a + (b - a) * share) for a, b in zip((0xed, 0xf5, 0xf1), (0x12, 0x77, 0x69)))
+        color = 'white' if share > .52 else '#213c43'
+        return (f'<td style="background:rgb({red},{green},{blue});color:{color};text-align:center;'
+                f'font-weight:600;padding:10px 6px;border:2px solid white;border-radius:4px">{int(value)}</td>')
+
+    head = ''.join(f'<th style="padding:6px;font-weight:500;color:#4b6269">{escape(str(c))}</th>' for c in matrix.columns)
+    body = ''.join(f'<tr><th style="padding:6px 10px;text-align:right;font-weight:500;color:#4b6269">{escape(str(r))}</th>'
+                   + ''.join(cell(v) for v in row) + '</tr>' for r, row in zip(matrix.index, values))
+    st.html(f'<div style="overflow-x:auto"><table style="border-collapse:separate;width:100%;table-layout:fixed;font-size:13px">'
+            f'<tr><th style="padding:6px;color:#4b6269;font-size:11px;text-align:right">{escape(title_y)} \\ {escape(title_x)}</th>{head}</tr>'
+            f'{body}</table></div>')

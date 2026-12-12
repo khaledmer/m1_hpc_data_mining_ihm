@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from .charts import heatmap
+from .charts import confusion_table
 from .data import DataError, index_columns
 from .experiment import ALGORITHMS, TrainOptions, cross_validate, train_models
 from .models import tree_lines, tree_size
@@ -231,7 +231,7 @@ def evaluation(work):
     panel(t('confusion_matrix'), t('confusion_caption'))
     matrix = pd.DataFrame(result.matrix, index=run.classes, columns=run.classes)
     if len(run.classes) <= 25:
-        heatmap(matrix, t('predicted_axis'), t('actual_axis'))
+        confusion_table(matrix, t('predicted_axis'), t('actual_axis'))
     else:
         show_table(matrix, index=True)
     panel(t('metrics_by_class'))

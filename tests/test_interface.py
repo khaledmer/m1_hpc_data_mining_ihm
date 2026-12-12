@@ -52,3 +52,17 @@ class InterfaceTest(unittest.TestCase):
         next(b for b in app.button if b.label == 'Lancer la validation croisée').click().run()
         self.assertEqual(len(app.exception), 0)
         self.assertIn('cv_result', app.session_state)
+
+    def test_confusion_matrix_follows_selected_model(self):
+        from streamlit.testing.v1 import AppTest
+        app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py'), default_timeout=60).run()
+        next(b for b in app.button if b.label == 'Classification').click().run()
+        next(b for b in app.button if b.label == 'Entraîner les modèles').click().run()
+
+        def matrix_html():
+            return next(h.proto.body for h in app.get('html') if '<table' in h.proto.body)
+
+        knn = matrix_html()
+        next(s for s in app.selectbox if s.label == 'Modèle à examiner').set_value('c45').run()
+        self.assertNotEqual(matrix_html(), knn)
+        self.assertIn('>7</td>', matrix_html())
