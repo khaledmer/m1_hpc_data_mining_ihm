@@ -8,7 +8,7 @@ import streamlit as st
 from .charts import confusion_table
 from .data import DataError, index_columns
 from .experiment import ALGORITHMS, TrainOptions, cross_validate, train_models
-from .models import tree_lines, tree_size
+from .models import tree_dot, tree_lines, tree_size
 from .exploration import edit_dialog
 from .preprocessing import Recipe
 from .presentation import fr, go, metrics, panel, show_table, target_picker, title
@@ -255,8 +255,7 @@ def evaluation(work):
                                           'Arbre CART': 'CART tree', 'Naïve Bayes': 'Naive Bayes'})
         show_table(shown, index=True)
         st.caption(t('weighted_caption'))
-    if selected in {'c45', 'cart'}:
-        _tree_view(run, selected)
+    _trees_section(run)
     _cross_validation(work, run)
     st.button(t('enter_observation'), type='primary', icon=':material/arrow_forward:', on_click=go, args=('Prédiction',))
 
@@ -288,18 +287,35 @@ def _threshold_text(run):
     return describe
 
 
-def _tree_view(run, key):
-    tree = run.models[key]
-    nodes, leaves = tree_size(tree)
-    title_text = 'Arbre appris' if lang() == 'fr' else 'Learned tree'
-    with st.expander(f'{title_text} · {nodes} ' + ('nœuds' if lang() == 'fr' else 'nodes') + f' · {leaves} ' +
-                     ('feuilles' if lang() == 'fr' else 'leaves')):
-        lines = tree_lines(tree, run.classes, _threshold_text(run))
-        st.code('\n'.join(lines), language=None)
-        st.caption('Les seuils sont exprimés dans les unités du fichier importé. Chaque feuille indique la classe majoritaire, '
-                   'son effectif d’apprentissage et sa proportion.' if lang() == 'fr' else
-                   'Thresholds are shown in the units of the imported file. Each leaf shows the majority class, '
-                   'its training count and its share.')
+def _trees_section(run):
+    """Arbres appris par C4.5 et CART, dessinés comme dans un rapport Graphviz."""
+    keys = [key for key in ('c45', 'cart') if key in run.models]
+    if not keys:
+        return
+    fr_ui = lang() == 'fr'
+    panel('Arbres de décision' if fr_ui else 'Decision trees',
+          'Structure apprise par les modèles à base d’arbre.' if fr_ui else 'Structure learned by the tree-based models.')
+    words = ({'samples': 'effectif', 'value': 'répartition', 'class': 'classe', 'yes': 'oui', 'no': 'non'} if fr_ui
+             else {'samples': 'samples', 'value': 'value', 'class': 'class', 'yes': 'True', 'no': 'False'})
+    describe = _threshold_text(run)
+    for tab, key in zip(st.tabs([ALGORITHMS[key].replace('Arbre ', '') for key in keys]), keys):
+        with tab:
+            tree = run.models[key]
+            nodes, leaves = tree_size(tree)
+            st.caption(f'{nodes} ' + ('nœuds' if fr_ui else 'nodes') + f' · {leaves} ' + ('feuilles' if fr_ui else 'leaves') +
+                       ' · ' + ('entropie (gain ratio)' if key == 'c45' else 'indice de Gini') if fr_ui else
+                       f'{nodes} nodes · {leaves} leaves · ' + ('entropy (gain ratio)' if key == 'c45' else 'Gini index'))
+            dot = tree_dot(tree, run.classes, describe, words)
+            if dot is None:
+                st.info('L’arbre est trop grand pour être dessiné. Réduisez la profondeur maximale ou consultez la version texte.'
+                        if fr_ui else 'The tree is too large to draw. Reduce the maximum depth or read the text version.')
+            else:
+                st.graphviz_chart(dot, width='stretch')
+            st.caption('Les feuilles (en vert) donnent la classe prédite ; chaque nœud indique sa règle de séparation, '
+                       'dans les unités du fichier importé.' if fr_ui else
+                       'Leaves (green) show the predicted class; each node lists its split rule in the units of the imported file.')
+            with st.expander('Version texte' if fr_ui else 'Text version'):
+                st.code('\n'.join(tree_lines(tree, run.classes, describe)), language=None)
 
 
 def _cross_validation(work, run):

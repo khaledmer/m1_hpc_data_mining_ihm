@@ -63,6 +63,7 @@ class InterfaceTest(unittest.TestCase):
             return next(h.proto.body for h in app.get('html') if '<table' in h.proto.body)
 
         knn = matrix_html()
+        self.assertEqual(len(app.get('graphviz_chart')), 2)
         next(s for s in app.selectbox if s.label == 'Modèle à examiner').set_value('c45').run()
         self.assertNotEqual(matrix_html(), knn)
         self.assertIn('>7</td>', matrix_html())

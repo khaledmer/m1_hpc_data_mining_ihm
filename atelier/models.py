@@ -272,3 +272,61 @@ def tree_size(tree: DecisionTree) -> tuple[int, int]:
             nodes, leaves = nodes + n, leaves + l
         return nodes, leaves
     return count(tree.root)
+
+
+def tree_dot(tree: DecisionTree, classes, describe_threshold=None, labels=None, max_nodes: int = 255) -> str | None:
+    """Arbre au format Graphviz DOT : une boîte par nœud (règle, impureté, effectifs, classe).
+
+    labels traduit les mots affichés ('samples', 'value', 'class', 'yes', 'no').
+    Renvoie None si l'arbre dépasse max_nodes nœuds.
+    """
+    words = {'samples': 'samples', 'value': 'value', 'class': 'class', 'yes': 'oui', 'no': 'non', **(labels or {})}
+    impurity_name = 'entropy' if tree.c45 else 'gini'
+    if tree_size(tree)[0] > max_nodes:
+        return None
+
+    def quote(text):
+        return str(text).replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n')
+
+    def impurity(counts):
+        value = entropy(counts) if tree.c45 else 1 - float(np.sum((counts / counts.sum()) ** 2))
+        return abs(value)  # évite l'affichage « -0.000 » sur une feuille pure
+
+    def condition(split):
+        name = tree.names[split.column]
+        if split.threshold is None:
+            return f'{name} ?'
+        if describe_threshold is not None:
+            return describe_threshold(name, split.threshold, False)
+        return f'{name} ≤ {split.threshold:.4g}'
+
+    lines = ['digraph Tree {',
+             'graph [ranksep=0.35, nodesep=0.12, bgcolor="transparent"];',
+             'node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, color="#9fb3b0", fillcolor="white"];',
+             'edge [fontname="Helvetica", fontsize=9, color="#7c8f8c", fontcolor="#4b6269"];']
+    counter = [0]
+
+    def walk(node):
+        identifier = counter[0]
+        counter[0] += 1
+        counts = node.counts
+        details = [f'{impurity_name} = {impurity(counts):.3f}', f'{words["samples"]} = {int(counts.sum())}',
+                   f'{words["value"]} = [{", ".join(str(int(c)) for c in counts)}]',
+                   f'{words["class"]} = {classes[int(np.argmax(counts))]}']
+        if node.split is None:
+            lines.append(f'{identifier} [label="{quote(chr(10).join(details))}", fillcolor="#d9f99d", color="#84cc16"];')
+            return identifier
+        lines.append(f'{identifier} [label="{quote(chr(10).join([condition(node.split), *details]))}"];')
+        branches = sorted(node.children, key=lambda b: (not isinstance(b, (bool, np.bool_)), str(b)))
+        for branch in branches:
+            child = walk(node.children[branch])
+            if node.split.threshold is None:
+                text = str(branch)
+            else:
+                text = words['no'] if branch else words['yes']
+            lines.append(f'{identifier} -> {child} [label="{quote(text)}"];')
+        return identifier
+
+    walk(tree.root)
+    lines.append('}')
+    return '\n'.join(lines)

@@ -155,8 +155,13 @@ class AddedEvaluationTests(unittest.TestCase):
         self.assertEqual(len(table), 20)
         self.assertGreater(table['Exactitude'].mean(), .85)
         run = train_models(self.iris, recipe, TrainOptions(algorithms=('c45', 'cart')))
+        from atelier.models import tree_dot, tree_size
         for key in run.models:
             self.assertTrue(any('Setosa' in line for line in tree_lines(run.models[key], run.classes)))
+            dot = tree_dot(run.models[key], run.classes)
+            self.assertTrue(dot.startswith('digraph'))
+            self.assertEqual(dot.count('fillcolor="#d9f99d"'), tree_size(run.models[key])[1])
+            self.assertIn('entropy' if key == 'c45' else 'gini', dot)
 
     def test_knn_tie_goes_to_nearest_neighbour(self):
         from atelier.models import KNearest
