@@ -11,7 +11,7 @@ from .presentation import fr, import_dialog, metrics, panel, show_table, target_
 from .i18n import lang, t
 
 
-@st.dialog('Strate', width='large')
+@st.dialog('DataForge', width='large')
 def edit_dialog(work):
     methods = ([t('edit_types'), t('edit_value'), t('edit_restore')] if lang() == 'fr'
                else [t('edit_types'), t('edit_value'), t('edit_restore')])

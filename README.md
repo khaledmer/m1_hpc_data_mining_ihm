@@ -1,4 +1,4 @@
-# Strate · Atelier de data mining
+# DataForge · Atelier de data mining
 
 Application **Streamlit** en français pour explorer un fichier, appliquer le TP1, comparer KNN, Naïve Bayes, C4.5 et CART, puis prédire la classe d’une nouvelle observation. L’ouverture charge automatiquement Iris. Les observations, les réglages et les modèles appartiennent à la session du navigateur.
 

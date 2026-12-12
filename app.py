@@ -2,7 +2,7 @@
 import streamlit as st
 from atelier.i18n import page_name, t
 
-st.set_page_config(page_title='Strate · ' + ('Atelier de data mining' if st.session_state.get('language', 'fr') == 'fr' else 'Data mining workshop'), page_icon=':material/scatter_plot:',
+st.set_page_config(page_title='DataForge · ' + ('Atelier de data mining' if st.session_state.get('language', 'fr') == 'fr' else 'Data mining workshop'), page_icon=':material/scatter_plot:',
                    layout='wide', initial_sidebar_state='expanded')
 
 from atelier.exploration import explore

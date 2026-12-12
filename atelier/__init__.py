@@ -1,1 +1,1 @@
-"""Outils d'exploration et de classification de Strate."""
+"""Outils d'exploration et de classification de DataForge."""

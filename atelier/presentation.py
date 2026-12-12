@@ -51,7 +51,7 @@ def go(page):
     st.session_state.page = page
 
 
-@st.dialog('Strate')
+@st.dialog('DataForge')
 def import_dialog():
     upload = st.file_uploader(t('import_upload'), type=['csv', 'xlsx', 'xls', 'arff'])
     separators = ({'Automatique': None, 'Virgule (,)': ',', 'Point-virgule (;)': ';', 'Tabulation': '\t', 'Barre verticale (|)': '|'}
@@ -75,7 +75,7 @@ def import_dialog():
         st.rerun()
 
 
-@st.dialog('Strate', width='large')
+@st.dialog('DataForge', width='large')
 def guide_dialog():
     section = st.radio(t('guide_consult'), [t('demo'), t('dictionary')], horizontal=True)
     if section == t('dictionary'):
@@ -91,7 +91,7 @@ def sidebar(work):
     with st.sidebar:
         language_selector()
         st.html('<div class="brand"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span>'
-                f'<div><div class="brand-name">Strate<b>.</b></div><div class="brand-sub">{escape(t("brand_subtitle"))}</div></div></div>')
+                f'<div><div class="brand-name">DataForge<b>.</b></div><div class="brand-sub">{escape(t("brand_subtitle"))}</div></div></div>')
         st.html(f'<div class="side-section">{escape(t("workspace"))}</div>')
         with st.container(key='navigation'):
             for page, icon in PAGES.items():

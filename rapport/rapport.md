@@ -1,10 +1,10 @@
-# Strate · Prétraitement et classification des données
+# DataForge · Prétraitement et classification des données
 
 **Projet final de data mining** · Rapport de réalisation · Décembre 2026
 
 ## De l’observation à la prédiction
 
-Une fleur mesurée en centimètres peut-elle être classée à partir de quatre mesures ? Strate utilise cette question pour illustrer un parcours réutilisable sur un fichier du groupe. L’utilisateur peut contrôler les données, appliquer les méthodes du TP1, comparer quatre classifieurs sur les mêmes observations et saisir une nouvelle observation dans ses unités d’origine.
+Une fleur mesurée en centimètres peut-elle être classée à partir de quatre mesures ? DataForge utilise cette question pour illustrer un parcours réutilisable sur un fichier du groupe. L’utilisateur peut contrôler les données, appliquer les méthodes du TP1, comparer quatre classifieurs sur les mêmes observations et saisir une nouvelle observation dans ses unités d’origine.
 
 L’expérience de référence utilise les 150 fleurs d’Iris. Après le retrait de trois répétitions, KNN classe correctement 26 des 29 fleurs du jeu de test. Les trois autres classifieurs en classent correctement 25. La matrice de confusion situe les erreurs entre *Versicolor* et *Virginica*.
 
