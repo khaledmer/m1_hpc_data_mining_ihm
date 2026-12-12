@@ -225,7 +225,11 @@ def explore(work):
     groups, counts = _group_labels(frame[target])
     left, right = st.columns([1.85, 1], gap='medium')
     with left.container(key='scatter', border=True):
-        _projection(work, [name for name in numeric if name != target], groups, counts)
+        # Une colonne d'index reste proposée comme axe, mais en dernier : elle n'est pas un axe par défaut.
+        counters = set(index_columns(frame))
+        axes = [name for name in numeric if name != target]
+        _projection(work, [name for name in axes if name not in counters] + [name for name in axes if name in counters],
+                    groups, counts)
     with right.container(key='balance', border=True):
         panel(t('class_distribution'), f'{t("target")} · {target}')
         _balance(counts)
