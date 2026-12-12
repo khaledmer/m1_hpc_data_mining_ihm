@@ -18,7 +18,7 @@ def render(data, spec, dark=False):
                  'labelFontSize': 11, 'titleFontSize': 11, 'titleFontWeight': 'normal'},
     }
     st.vega_lite_chart(data, {**spec, 'background': DARK if dark else 'transparent', 'config': config},
-                       use_container_width=True, theme=None)
+                       width='stretch', theme=None)
 
 
 def scatter(data, x, y, groups, domain):
@@ -65,14 +65,17 @@ def heatmap(matrix, title_x, title_y, correlation=False):
     rows = []
     for vertical, series in matrix.iterrows():
         for horizontal, value in series.items():
-            label = '—' if pd.isna(value) else (f'{value:.2f}'.replace('.', ',') if correlation else str(int(value)))
+            decimal = f'{value:.2f}' if not pd.isna(value) else ''
+            if lang() == 'fr':
+                decimal = decimal.replace('.', ',')
+            label = '—' if pd.isna(value) else (decimal if correlation else str(int(value)))
             rows.append({'horizontal': str(horizontal), 'vertical': str(vertical),
                          'valeur': None if pd.isna(value) else value, 'texte': label})
     scale = ({'domain': [-1, 0, 1], 'range': ['#26769b', '#f2f2e9', '#b66340']} if correlation
              else {'domain': [0, max(1, int(matrix.to_numpy().max()))], 'range': ['#edf5f1', '#127769']})
     threshold = .68 if correlation else max(1, matrix.to_numpy().max()) * .52
     render(pd.DataFrame(rows), {
-        'height': max(155, 34 * len(matrix)),
+        'height': max(155, 34 * len(matrix)) if correlation else max(200, 56 * len(matrix)),
         'encoding': {
             'x': {'field': 'horizontal', 'type': 'nominal', 'sort': list(map(str, matrix.columns)), 'title': title_x,
                   'axis': {'labelAngle': -30, 'labelLimit': 160}},

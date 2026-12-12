@@ -178,7 +178,8 @@ def _correlations(frame, numeric, version):
         st.info(t('select_two'))
         return
     corr = frame[selected].corr()
-    charts.heatmap(corr, 'Attribut en colonne', 'Attribut en ligne', correlation=True)
+    charts.heatmap(corr, 'Attribut en colonne' if lang() == 'fr' else 'Column attribute',
+                   'Attribut en ligne' if lang() == 'fr' else 'Row attribute', correlation=True)
     pairs = corr.where(np.triu(np.ones(corr.shape), k=1).astype(bool)).stack()
     if len(pairs):
         a, b = pairs.abs().idxmax()
@@ -207,7 +208,7 @@ def explore(work):
     with left:
         title(t('explore_title'), t('explore_subtitle'))
     with right:
-        if st.button(t('import_file'), type='primary', icon=':material/upload:', use_container_width=True):
+        if st.button(t('import_file'), type='primary', icon=':material/upload:', width='stretch'):
             import_dialog()
     target = work.recipe.target
     metrics([(t('observations'), fr(len(frame)), '▤'), (t('attributes'), fr(len(frame.columns)), '▥'),

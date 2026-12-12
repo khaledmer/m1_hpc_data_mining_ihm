@@ -25,7 +25,14 @@ class KNearest:
         for row in frame.to_numpy(dtype=float):
             distances = np.sum(np.square(self.x - row), axis=1)
             nearest = np.argsort(distances, kind='stable')[:self.k]
-            votes.append(np.bincount(self.y[nearest], minlength=self.n_classes) / self.k)
+            vote = np.bincount(self.y[nearest], minlength=self.n_classes) / self.k
+            tied = np.flatnonzero(vote == vote.max())
+            if len(tied) > 1:
+                # Égalité de votes : la classe du voisin le plus proche parmi les ex aequo l'emporte.
+                closest = next(label for label in self.y[nearest] if label in tied)
+                vote[closest] += 1e-9
+                vote /= vote.sum()
+            votes.append(vote)
         return np.array(votes)
 
 
@@ -210,3 +217,58 @@ class DecisionTree:
                 node = node.children[branch]
             result.append(node.counts / node.counts.sum())
         return np.array(result)
+
+
+def tree_lines(tree: DecisionTree, classes, describe_threshold=None, max_lines: int = 400) -> list[str]:
+    """Représentation textuelle indentée d'un arbre ajusté.
+
+    describe_threshold(name, threshold, above) renvoie le texte d'une condition numérique.
+    """
+    lines: list[str] = []
+
+    def label(node):
+        index = int(np.argmax(node.counts))
+        return f'{classes[index]} ({int(node.counts.sum())} obs., {100 * node.counts[index] / node.counts.sum():.0f} %)'
+
+    def condition(split, branch):
+        name = tree.names[split.column]
+        if split.threshold is None:
+            return f'{name} = {branch}'
+        if describe_threshold is not None:
+            return describe_threshold(name, split.threshold, bool(branch))
+        return f'{name} {">" if branch else "≤"} {split.threshold:.4g}'
+
+    def walk(node, depth):
+        if len(lines) >= max_lines:
+            return
+        if node.split is None:
+            return
+        branches = sorted(node.children, key=lambda b: (not isinstance(b, (bool, np.bool_)), str(b)))
+        for branch in branches:
+            child = node.children[branch]
+            prefix = '│   ' * depth + '├── '
+            if child.split is None:
+                lines.append(f'{prefix}{condition(node.split, branch)} → {label(child)}')
+            else:
+                lines.append(f'{prefix}{condition(node.split, branch)}')
+                walk(child, depth + 1)
+
+    if tree.root.split is None:
+        return [f'Feuille unique → {label(tree.root)}']
+    walk(tree.root, 0)
+    if len(lines) >= max_lines:
+        lines.append('…')
+    return lines
+
+
+def tree_size(tree: DecisionTree) -> tuple[int, int]:
+    """Nombre de nœuds et de feuilles."""
+    def count(node):
+        if node.split is None:
+            return 1, 1
+        nodes, leaves = 1, 0
+        for child in node.children.values():
+            n, l = count(child)
+            nodes, leaves = nodes + n, leaves + l
+        return nodes, leaves
+    return count(tree.root)

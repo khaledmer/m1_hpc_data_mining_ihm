@@ -35,3 +35,20 @@ class InterfaceTest(unittest.TestCase):
         app.toggle[0].set_value(True).run()
         click('Prédire la classe')
         self.assertIn(app.session_state['last_prediction'][3], ['Setosa','Versicolor','Virginica'])
+
+    def test_switching_language_after_training_keeps_evaluation_working(self):
+        from streamlit.testing.v1 import AppTest
+        app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py'), default_timeout=60).run()
+        next(w for w in app.selectbox if w.label == 'Langue').select('English').run()
+        next(b for b in app.button if b.label == 'Classification').click().run()
+        next(b for b in app.button if b.label == 'Train models').click().run()
+        for language in ['Français', 'English', 'Français']:
+            next(w for w in app.selectbox if w.label in ('Langue', 'Language')).select(language).run()
+            self.assertEqual(len(app.exception), 0)
+        self.assertIn('Classe réelle', app.dataframe[-1].value.columns.tolist() + app.dataframe[-2].value.columns.tolist())
+        for key in ['c45', 'cart']:
+            next(s for s in app.selectbox if s.label == 'Modèle à examiner').set_value(key).run()
+            self.assertEqual(len(app.exception), 0)
+        next(b for b in app.button if b.label == 'Lancer la validation croisée').click().run()
+        self.assertEqual(len(app.exception), 0)
+        self.assertIn('cv_result', app.session_state)

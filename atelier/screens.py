@@ -7,7 +7,8 @@ import streamlit as st
 
 from .charts import heatmap
 from .data import DataError
-from .experiment import ALGORITHMS, TrainOptions, train_models
+from .experiment import ALGORITHMS, TrainOptions, cross_validate, train_models
+from .models import tree_lines, tree_size
 from .exploration import edit_dialog
 from .preprocessing import Recipe
 from .presentation import fr, go, metrics, panel, show_table, target_picker, title
@@ -202,12 +203,14 @@ def evaluation(work):
         for key, result in run.results.items():
             names = {
                 'Exactitude': 'Accuracy (%)' if lang() == 'en' else 'Exactitude (%)',
+                "Taux d'erreur": 'Error rate (%)' if lang() == 'en' else "Taux d'erreur (%)",
+                'AUC': 'AUC macro (%)',
                 'Précision': 'Precision macro (%)' if lang() == 'en' else 'Précision macro (%)',
                 'Rappel': 'Recall macro (%)' if lang() == 'en' else 'Rappel macro (%)',
                 'F1': 'F1 macro (%)',
                 'Spécificité': 'Specificity macro (%)' if lang() == 'en' else 'Spécificité macro (%)',
             }
-            scores = {names[name]: round(100 * value, 2) for name, value in result.summary.items()}
+            scores = {names[name]: round(100 * value, 2) for name, value in result.summary.items() if name in names}
             comparison.append({('Modèle' if lang() == 'fr' else 'Model'): algorithm_map()[key], **scores})
         show_table(pd.DataFrame(comparison))
     selected = st.selectbox(t('model_to_inspect'), list(run.models), format_func=algorithm_map().get)
@@ -225,30 +228,101 @@ def evaluation(work):
         show_table(matrix, index=True)
     panel(t('metrics_by_class'))
     detail = result.by_class.copy()
-    score_cols = ['Précision', 'Rappel', 'F1', 'Spécificité']
-    if lang() == 'en':
-        detail = detail.rename(columns={'Classe': 'Class', 'Effectif': 'Count',
-                                        'Précision': 'Precision', 'Rappel': 'Recall',
-                                        'Spécificité': 'Specificity'})
-        score_cols = ['Precision', 'Recall', 'F1', 'Specificity']
+    score_cols = [name for name in ['Précision', 'Rappel', 'F1', 'Spécificité', 'AUC'] if name in detail]
     for name in score_cols:
         detail[f'{name} (%)'] = (100 * detail.pop(name)).round(2)
+    if lang() == 'en':
+        detail = detail.rename(columns={'Classe': 'Class', 'Effectif': 'Count', 'Précision (%)': 'Precision (%)',
+                                        'Rappel (%)': 'Recall (%)', 'Spécificité (%)': 'Specificity (%)'})
     show_table(detail)
     with st.expander(t('weighted_expander')):
         weighted_names = {'Précision': 'Precision weighted (%)', 'Rappel': 'Recall weighted (%)',
-                          'F1': 'F1 weighted (%)', 'Spécificité': 'Specificity weighted (%)'}
+                          'F1': 'F1 weighted (%)', 'Spécificité': 'Specificity weighted (%)', 'AUC': 'AUC weighted (%)'}
         show_table(pd.DataFrame([{
             weighted_names[name] if lang() == 'en' else f'{name} pondéré (%)': round(100 * value, 2)
             for name, value in result.weighted.items()}]))
+        shown = run.predictions
         if lang() == 'en':
-            run.predictions = run.predictions.rename(columns={'Classe réelle': 'Actual class',
-                                                               'Arbre C4.5': 'C4.5 tree',
-                                                               'Arbre CART': 'CART tree',
-                                                               'Naïve Bayes': 'Naive Bayes',
-                                                               'KNN': 'KNN'})
-        show_table(run.predictions, index=True)
+            shown = shown.rename(columns={'Classe réelle': 'Actual class', 'Arbre C4.5': 'C4.5 tree',
+                                          'Arbre CART': 'CART tree', 'Naïve Bayes': 'Naive Bayes'})
+        show_table(shown, index=True)
         st.caption(t('weighted_caption'))
+    if selected in {'c45', 'cart'}:
+        _tree_view(run, selected)
+    _cross_validation(work, run)
     st.button(t('enter_observation'), type='primary', icon=':material/arrow_forward:', on_click=go, args=('Prédiction',))
+
+
+def _threshold_text(run):
+    processor = run.processor
+    fr_ui = lang() == 'fr'
+
+    def number(value):
+        if abs(value) >= 1000:
+            return fr(value, 0 if abs(value - round(value)) < 1e-9 else 2)
+        text = f'{value:.4g}'
+        return text.replace('.', ',') if fr_ui else text
+
+    def describe(name, threshold, above):
+        if name in processor.numeric:
+            rule = processor.numeric[name]
+            value = threshold * rule.scale + rule.offset
+            return f'{name} {">" if above else "≤"} {number(value)}'
+        if ' = ' in name and threshold < 1:
+            attribute, level = name.split(' = ', 1)
+            return f'{attribute} {"=" if above else "≠"} {level}'
+        if name in processor.levels and processor.recipe.encoding == 'ordinal':
+            levels = processor.levels[name]
+            cut = int(np.floor(threshold)) + 1
+            chosen = levels[cut:] if above else levels[:cut]
+            return f'{name} ∈ {{{", ".join(map(str, chosen))}}}'
+        return f'{name} {">" if above else "≤"} {number(threshold)}'
+    return describe
+
+
+def _tree_view(run, key):
+    tree = run.models[key]
+    nodes, leaves = tree_size(tree)
+    title_text = 'Arbre appris' if lang() == 'fr' else 'Learned tree'
+    with st.expander(f'{title_text} · {nodes} ' + ('nœuds' if lang() == 'fr' else 'nodes') + f' · {leaves} ' +
+                     ('feuilles' if lang() == 'fr' else 'leaves')):
+        lines = tree_lines(tree, run.classes, _threshold_text(run))
+        st.code('\n'.join(lines), language=None)
+        st.caption('Les seuils sont exprimés dans les unités du fichier importé. Chaque feuille indique la classe majoritaire, '
+                   'son effectif d’apprentissage et sa proportion.' if lang() == 'fr' else
+                   'Thresholds are shown in the units of the imported file. Each leaf shows the majority class, '
+                   'its training count and its share.')
+
+
+def _cross_validation(work, run):
+    label = 'Validation croisée stratifiée (k plis)' if lang() == 'fr' else 'Stratified cross-validation (k folds)'
+    with st.expander(label):
+        st.caption('Chaque pli sert une fois de test ; le prétraitement et les modèles sont réappris sur les autres plis. '
+                   'Les réglages sont ceux du dernier entraînement.' if lang() == 'fr' else
+                   'Each fold is used once as the test set; preprocessing and models are refitted on the other folds. '
+                   'Settings are those of the last training run.')
+        folds = st.number_input('Nombre de plis k' if lang() == 'fr' else 'Number of folds k', 2, 20, 5, step=1,
+                                key=f'folds_{work.version}')
+        if st.button('Lancer la validation croisée' if lang() == 'fr' else 'Run cross-validation',
+                     icon=':material/repeat:', key=f'cv_{work.version}'):
+            try:
+                with st.spinner('Validation croisée…' if lang() == 'fr' else 'Cross-validating…'):
+                    st.session_state.cv_result = (id(run), int(folds), cross_validate(work.frame, work.recipe, run.options, int(folds)))
+            except DataError as exc:
+                st.error(str(exc))
+        stored = st.session_state.get('cv_result')
+        if stored and stored[0] == id(run):
+            folds_used, table = stored[1], stored[2]
+            summary = table.groupby('Modèle', sort=False).agg(['mean', 'std'])
+            rows = []
+            for key, values in summary.iterrows():
+                rows.append({('Modèle' if lang() == 'fr' else 'Model'): algorithm_map()[key],
+                             ('Exactitude moyenne (%)' if lang() == 'fr' else 'Mean accuracy (%)'): round(100 * values[('Exactitude', 'mean')], 2),
+                             ('Écart-type (%)' if lang() == 'fr' else 'Std. deviation (%)'): round(100 * values[('Exactitude', 'std')], 2),
+                             ("Taux d'erreur moyen (%)" if lang() == 'fr' else 'Mean error rate (%)'): round(100 * values[("Taux d'erreur", 'mean')], 2),
+                             ('F1 macro moyen (%)' if lang() == 'fr' else 'Mean macro F1 (%)'): round(100 * values[('F1', 'mean')], 2)})
+            st.write((f'{folds_used} plis' if lang() == 'fr' else f'{folds_used} folds'))
+            show_table(pd.DataFrame(rows))
 
 
 def prediction(work):
@@ -258,7 +332,7 @@ def prediction(work):
         _needs_model()
         return
     model = st.selectbox('Modèle entraîné' if lang() == 'fr' else 'Trained model',
-                         list(run.models), format_func=ALGORITHMS.get)
+                         list(run.models), format_func=algorithm_map().get)
     example = st.toggle('Préremplir avec la première observation du test' if lang() == 'fr'
                         else 'Prefill with the first test observation', key=f'example_{work.version}')
     first = work.frame.loc[run.test_indices[0]]
@@ -303,7 +377,7 @@ def prediction(work):
     if previous and previous[:3] == (id(run), model, example):
         _, _, _, label, scores = previous
         predicted_label = 'Classe prédite' if lang() == 'fr' else 'Predicted class'
-        st.html(f'<div class="result-class"><small>{predicted_label} · {escape(ALGORITHMS[model])}</small><strong>{escape(str(label))}</strong></div>')
+        st.html(f'<div class="result-class"><small>{predicted_label} · {escape(algorithm_map()[model])}</small><strong>{escape(str(label))}</strong></div>')
         show_table(pd.DataFrame({'Classe' if lang() == 'fr' else 'Class': scores.index,
                                  'Score du modèle (%)' if lang() == 'fr' else 'Model score (%)': (100 * scores.values).round(2)}))
         if model == 'knn':

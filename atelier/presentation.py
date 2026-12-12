@@ -39,7 +39,7 @@ def metrics(items):
 
 def show_table(frame, *, index=False, height=None):
     kwargs = {'height': height} if height is not None else {}
-    st.dataframe(frame, hide_index=not index, use_container_width=True, **kwargs)
+    st.dataframe(frame, hide_index=not index, width='stretch', **kwargs)
 
 
 def iris(version=0):
@@ -97,10 +97,10 @@ def sidebar(work):
             for page, icon in PAGES.items():
                 st.button(page_name(page), icon=f':material/{icon}:', key=f'nav_{page}',
                           type='primary' if st.session_state.page == page else 'secondary',
-                          on_click=go, args=(page,), use_container_width=True)
+                          on_click=go, args=(page,), width='stretch')
         st.html(f'<div class="side-file"><span class="filemark" aria-hidden="true">▤</span><div>'
                 f'<strong>{escape(work.filename)}</strong><small>{fr(len(work.frame))} ' + ('lignes' if lang() == 'fr' else 'rows') + f' · {len(work.frame.columns)} ' + ('colonnes' if lang() == 'fr' else 'columns') + '</small></div></div>')
-        if st.button(t('guide'), icon=':material/menu_book:', use_container_width=True):
+        if st.button(t('guide'), icon=':material/menu_book:', width='stretch'):
             guide_dialog()
     current = escape(page_name(st.session_state.page))
     st.html(f'<div class="contextbar"><span>{escape(t("brand_subtitle"))} <span class="slash">/</span> <strong>{current}</strong></span>'

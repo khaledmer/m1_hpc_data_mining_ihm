@@ -25,7 +25,7 @@ Ouvrez l’adresse affichée par Streamlit, habituellement `http://localhost:850
 1. Dans **Exploration**, inspectez les cinq premières fleurs, puis les statistiques, les histogrammes, les boîtes à moustaches et la corrélation. **Réglages des données** permet de changer de cible et de corriger les types ou les modalités.
 2. Dans **Prétraitement**, appliquez les réglages proposés. Sur Iris, l’aperçu passe de 150 à 147 lignes après suppression de trois doublons. Le bouton de téléchargement exporte la table préparée.
 3. Dans **Classification**, entraînez les quatre modèles avec 20 % de test, une graine de 42, K = 5 et une profondeur de 6. Les paramètres d’imputation, d’encodage et de normalisation sont recalculés sur le lot d’apprentissage.
-4. Dans **Évaluation**, examinez les 29 prédictions de test. KNN en trouve 26 correctes. La matrice montre deux *Versicolor* prédites *Virginica* et une confusion dans le sens inverse.
+4. Dans **Évaluation**, examinez les 29 prédictions de test, le taux d’erreur, l’AUC, l’arbre appris par C4.5 ou CART et, si besoin, une validation croisée à k plis. KNN en trouve 26 correctes. La matrice montre deux *Versicolor* prédites *Virginica* et une confusion dans le sens inverse.
 5. Dans **Prédiction**, saisissez une longueur et une largeur de sépale de 5,2 et 3,4 cm, puis une longueur et une largeur de pétale de 1,45 et 0,2 cm. Avec ces réglages, les quatre modèles prédisent **Setosa**.
 
 ## Importer ses données
@@ -36,11 +36,11 @@ Ouvrez l’adresse affichée par Streamlit, habituellement `http://localhost:850
 | Excel | `.xlsx` et `.xls` à une seule feuille, avec en-têtes sur la première ligne. Un classeur à plusieurs feuilles déclenche un message indiquant leur nombre. |
 | ARFF | Lignes denses ou creuses, colonnes numériques, nominales, chaînes et dates conservées en texte. Le symbole `?` non cité marque une valeur manquante. |
 
-L’import accepte un fichier jusqu’à 32 Mo. Dans un CSV ou un classeur, une cellule vide, `?`, `NA`, `N/A`, `NaN` ou `null` signale une valeur manquante. Les colonnes 0/1 détectées sont proposées comme catégories. La liste des attributs quantitatifs est modifiable. La cible peut avoir des libellés textuels ou des codes numériques. L’entraînement stratifié requiert deux classes au minimum et deux observations utilisables par classe.
+L’import accepte un fichier jusqu’à 32 Mo. Dans un CSV ou un classeur, une cellule vide, `?`, `NA`, `N/A`, `NaN` ou `null` signale une valeur manquante. Les guillemets restés autour d’une valeur (par exemple `"7420"`) sont retirés, et une colonne d’index sans nom écrite par pandas (`Unnamed: 0` contenant 0, 1, 2…) est ignorée. Les colonnes 0/1 détectées sont proposées comme catégories. La liste des attributs quantitatifs est modifiable. La cible peut avoir des libellés textuels ou des codes numériques. L’entraînement stratifié requiert deux classes au minimum et deux observations utilisables par classe.
 
 ## TP1 et rapport
 
-Le notebook traite dans l’ordre les neuf questions de l’exercice Housing et contient le dictionnaire des 14 attributs. Placez **le fichier du cours** dans `donnees/HousingData.csv` ou à côté du notebook. Son exécution nécessite Jupyter et Matplotlib (`python -m pip install notebook matplotlib`, puis `python -m notebook TP1.ipynb`). Le guide du TP1 intégré à l’application présente aussi le dictionnaire. [Notebook TP1](TP1.ipynb)
+Le guide du TP1 intégré à l’application présente le dictionnaire des 14 attributs de Boston Housing. Les étapes du TP1 (types, manquants, doublons, catégories, cinq valeurs, box plots, normalisation et corrélation) sont disponibles dans les écrans **Exploration** et **Prétraitement**.
 
 Le rapport présente les méthodes, la prévention des fuites de données, les mesures expérimentales, la matrice de confusion et la préparation de la soutenance. [Rapport PDF](rapport/rapport.pdf) · [Version modifiable](rapport/rapport.md)
 
