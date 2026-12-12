@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from . import charts
-from .data import DataError, class_label, correct_types, describe_variables, outlier_summary
+from .data import DataError, class_label, correct_types, describe_variables, index_columns, outlier_summary
 from .presentation import fr, import_dialog, metrics, panel, show_table, target_picker, title
 from .i18n import lang, t
 
@@ -178,7 +178,8 @@ def _correlations(frame, numeric, version):
         st.info(t('select_two'))
         return
     corr = frame[selected].corr()
-    charts.heatmap(corr, 'Attribut en colonne', 'Attribut en ligne', correlation=True)
+    charts.heatmap(corr, 'Attribut en colonne' if lang() == 'fr' else 'Column attribute',
+                   'Attribut en ligne' if lang() == 'fr' else 'Row attribute', correlation=True)
     pairs = corr.where(np.triu(np.ones(corr.shape), k=1).astype(bool)).stack()
     if len(pairs):
         a, b = pairs.abs().idxmax()
@@ -187,6 +188,14 @@ def _correlations(frame, numeric, version):
 
 
 def _quality(frame):
+    counters = index_columns(frame)
+    if counters:
+        names = ', '.join(f'« {name} »' for name in counters)
+        st.warning(f'Colonne d’index détectée : {names} ne contient que des numéros de ligne (0, 1, 2…), '
+                   'sans doute l’index écrit par pandas. Elle sera écartée des attributs au prétraitement.' if lang() == 'fr'
+                   else f'Index column detected: {names} only holds row numbers (0, 1, 2…), probably the index '
+                   'written by pandas. It will be left out of the attributes during preprocessing.',
+                   icon=':material/format_list_numbered:')
     a, b = st.columns(2)
     with a:
         st.markdown(f'**{t("missing_by_attribute")}**')
@@ -207,7 +216,7 @@ def explore(work):
     with left:
         title(t('explore_title'), t('explore_subtitle'))
     with right:
-        if st.button(t('import_file'), type='primary', icon=':material/upload:', use_container_width=True):
+        if st.button(t('import_file'), type='primary', icon=':material/upload:', width='stretch'):
             import_dialog()
     target = work.recipe.target
     metrics([(t('observations'), fr(len(frame)), '▤'), (t('attributes'), fr(len(frame.columns)), '▥'),
@@ -216,7 +225,11 @@ def explore(work):
     groups, counts = _group_labels(frame[target])
     left, right = st.columns([1.85, 1], gap='medium')
     with left.container(key='scatter', border=True):
-        _projection(work, [name for name in numeric if name != target], groups, counts)
+        # Une colonne d'index reste proposée comme axe, mais en dernier : elle n'est pas un axe par défaut.
+        counters = set(index_columns(frame))
+        axes = [name for name in numeric if name != target]
+        _projection(work, [name for name in axes if name not in counters] + [name for name in axes if name in counters],
+                    groups, counts)
     with right.container(key='balance', border=True):
         panel(t('class_distribution'), f'{t("target")} · {target}')
         _balance(counts)

@@ -26,11 +26,46 @@ def _decode(content: bytes) -> str:
 
 def _table(headers, rows) -> pd.DataFrame:
     names = ['' if pd.isna(name) else str(name).strip() for name in headers]
+    rows = [list(row) for row in rows]
+    # Séparateur final sur chaque ligne : colonne sans nom et entièrement vide.
+    blank = lambda value: value is None or (isinstance(value, float) and np.isnan(value)) or str(value).strip() == ''
+    while names and not names[-1] and all(blank(row[-1]) for row in rows if row):
+        names.pop()
+        rows = [row[:-1] for row in rows]
+    # Index écrit par pandas (to_csv sans index=False) : première colonne sans nom.
+    if len(names) > 1 and not names[0] and all(names[1:]):
+        names[0] = 'Unnamed: 0'
     if not names or not all(names) or len(set(names)) != len(names):
         raise DataError('Donnez un nom distinct et non vide à chaque colonne.')
     if not rows:
         raise DataError('Le fichier contient des en-têtes mais aucune observation.')
     return pd.DataFrame(rows, columns=names)
+
+
+def _unwrap(value):
+    """Retire des guillemets restés autour d'une valeur, comme "7420"."""
+    if isinstance(value, str) and len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+        return value[1:-1].strip()
+    return value
+
+
+def _row_counter(series: pd.Series) -> bool:
+    if len(series) < 2 or pd.api.types.is_bool_dtype(series):
+        return False
+    values = pd.to_numeric(series, errors='coerce')
+    if values.isna().any():
+        return False
+    numbers = values.to_numpy(dtype=float)
+    return any(np.array_equal(numbers, np.arange(start, start + len(numbers))) for start in (0, 1))
+
+
+def index_columns(frame: pd.DataFrame) -> list[str]:
+    """Colonnes qui ne sont qu'un numéro de ligne (0, 1, 2… ou 1, 2, 3…), comme l'index
+    qu'écrit pandas (« Unnamed: 0 ») avec to_csv sans index=False. Elles n'apportent
+    aucune information aux modèles : l'application les signale et les écarte par défaut."""
+    if frame.shape[1] < 2:
+        return []
+    return [name for name in frame.columns if _row_counter(frame[name])]
 
 
 def _read_csv(content: bytes, separator: str | None) -> tuple[pd.DataFrame, bool]:
@@ -194,6 +229,7 @@ def load_dataset(filename: str, content: bytes, separator: str | None = None) ->
     for name in frame:
         series = frame[name].map(lambda v: v.strip() if isinstance(v, str) else v)
         if suffix != '.arff':
+            series = series.map(_unwrap)
             series = series.mask(series.isin(['', '?', 'NA', 'N/A', 'NaN', 'null']))
         if name not in categorical and not pd.api.types.is_datetime64_any_dtype(series):
             candidate = series.map(lambda v: v.replace(',', '.') if decimal_comma and isinstance(v, str) else v)
@@ -218,7 +254,18 @@ def default_target(frame: pd.DataFrame) -> str:
     canonical = {name.upper(): name for name in frame}
     if {'CHAS', 'MEDV'}.issubset(canonical):
         return canonical['CHAS']
-    return frame.columns[-1]
+    skipped = set(index_columns(frame))
+    columns = [name for name in frame.columns if name not in skipped] or list(frame.columns)
+    frame = frame[columns]
+    last = frame.columns[-1]
+    # Une mesure continue en dernière colonne relève de la régression : on préfère une catégorie.
+    if pd.api.types.is_numeric_dtype(frame[last]) and frame[last].nunique() > 20:
+        for name in reversed(frame.columns):
+            values = frame[name].dropna()
+            if not pd.api.types.is_numeric_dtype(frame[name]) and 2 <= values.nunique() <= 20 \
+                    and values.value_counts().min() >= 2:
+                return name
+    return last
 
 
 def class_label(value) -> str:
@@ -257,7 +304,8 @@ def correct_types(frame: pd.DataFrame, quantitative: list[str]) -> pd.DataFrame:
     result = frame.copy()
     for name in frame:
         if name in quantitative:
-            text = frame[name].astype('string').str.strip().str.replace(',', '.', regex=False)
+            text = (frame[name].astype('string').str.strip().str.strip('"\'').str.strip()
+                    .str.replace(',', '.', regex=False))
             values = pd.to_numeric(text, errors='coerce').astype(float)
             invalid = frame[name].notna() & (values.isna() | ~np.isfinite(values))
             if invalid.any():

@@ -131,3 +131,40 @@ class PipelineTests(unittest.TestCase):
             run.predict('knn',dict.fromkeys(cfg.features,None))
         with self.assertRaisesRegex(DataError,'K doit'):
             train_models(self.iris,cfg,TrainOptions(k=1000))
+
+
+class AddedEvaluationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        path = Path(__file__).resolve().parents[1] / 'donnees' / 'iris.csv'
+        cls.iris = load_dataset(path.name, path.read_bytes())
+
+    def test_auc_error_rate_and_internal_names(self):
+        result = evaluate([0, 0, 1, 1], [0, 1, 1, 1], ['A', 'B'], np.array([[.9, .1], [.4, .6], [.35, .65], [.2, .8]]))
+        self.assertAlmostEqual(result.summary["Taux d'erreur"], .25)
+        self.assertAlmostEqual(result.by_class.loc[1, 'AUC'], 1.)
+        self.assertIn('Précision', result.by_class)
+
+    def test_cross_validation_and_tree_text(self):
+        from atelier.experiment import cross_validate, stratified_folds
+        from atelier.models import tree_lines
+        recipe = Recipe.default(self.iris, 'Espèce')
+        folds = stratified_folds(pd.Series(['a'] * 10 + ['b'] * 5), 5, 0)
+        self.assertEqual(sorted(np.concatenate(folds).tolist()), list(range(15)))
+        table = cross_validate(self.iris, recipe, TrainOptions(), 5)
+        self.assertEqual(len(table), 20)
+        self.assertGreater(table['Exactitude'].mean(), .85)
+        run = train_models(self.iris, recipe, TrainOptions(algorithms=('c45', 'cart')))
+        from atelier.models import tree_dot, tree_size
+        for key in run.models:
+            self.assertTrue(any('Setosa' in line for line in tree_lines(run.models[key], run.classes)))
+            dot = tree_dot(run.models[key], run.classes)
+            self.assertTrue(dot.startswith('digraph'))
+            self.assertEqual(dot.count('fillcolor="#d9f99d"'), tree_size(run.models[key])[1])
+            self.assertIn('entropy' if key == 'c45' else 'gini', dot)
+
+    def test_knn_tie_goes_to_nearest_neighbour(self):
+        from atelier.models import KNearest
+        knn = KNearest(2)
+        knn.fit(pd.DataFrame({'x': [0., 1.]}), np.array([0, 1]), 2)
+        self.assertEqual(knn.predict_proba(pd.DataFrame({'x': [.9]})).argmax(), 1)

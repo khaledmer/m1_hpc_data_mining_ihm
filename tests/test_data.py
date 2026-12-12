@@ -7,7 +7,9 @@ import numpy as np
 import pandas as pd
 from openpyxl import Workbook
 
-from atelier.data import DataError, correct_types, default_target, describe_variables, load_dataset, outlier_summary
+from atelier.data import (DataError, correct_types, default_target, describe_variables, index_columns, load_dataset,
+                          outlier_summary)
+from atelier.preprocessing import Recipe
 
 
 class ImportAndInspectionTests(unittest.TestCase):
@@ -69,3 +71,24 @@ class ImportAndInspectionTests(unittest.TestCase):
         self.assertEqual(stats.loc['x', ['Non nulles','Q1','Médiane','Q3','Manquantes']].tolist(), [5,2,3,4,1])
         self.assertEqual(stats.loc['cat', ['Distinctes','Mode','Fréquence du mode']].tolist(), [2,'b',3])
         self.assertEqual(outlier_summary(df, ['x'])['Hors bornes'].tolist(), [1])
+
+
+class ImportRepairTests(unittest.TestCase):
+    def test_quoted_numbers_index_column_and_continuous_target(self):
+        data = b'Unnamed: 0,price,area,furnishing\n0,10.5,"""7420""",furnished\n1,9.0,"""8960""",unfurnished\n' \
+               b'2,8.0,"""9960""",furnished\n3,7.5,"""7500""",unfurnished\n'
+        frame = load_dataset('housing.csv', data)
+        # La colonne d'index reste visible : c'est l'application qui la détecte et l'écarte.
+        self.assertEqual(frame.columns.tolist(), ['Unnamed: 0', 'price', 'area', 'furnishing'])
+        self.assertEqual(index_columns(frame), ['Unnamed: 0'])
+        self.assertEqual(Recipe.default(frame, 'furnishing').features, ('price', 'area'))
+        self.assertEqual(frame['area'].tolist(), [7420., 8960., 9960., 7500.])
+        self.assertEqual(correct_types(pd.DataFrame({'x': ['"1,5"', "'2'"]}), ['x'])['x'].tolist(), [1.5, 2.])
+
+    def test_pandas_index_and_trailing_separator(self):
+        self.assertEqual(load_dataset('a.csv', b',x,y\n0,1,a\n1,2,b\n').columns.tolist(), ['Unnamed: 0', 'x', 'y'])
+        self.assertEqual(load_dataset('a.csv', b'x,y,\n1,a,\n2,b,\n').columns.tolist(), ['x', 'y'])
+
+    def test_categorical_target_preferred_over_continuous_last_column(self):
+        frame = pd.DataFrame({'kind': ['a', 'b'] * 15, 'price': np.arange(30, dtype=float)})
+        self.assertEqual(default_target(frame), 'kind')

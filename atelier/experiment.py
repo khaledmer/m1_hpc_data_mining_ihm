@@ -9,7 +9,6 @@ import pandas as pd
 from .data import DataError
 from .models import DecisionTree, KNearest, NaiveBayes
 from .preprocessing import Processor, Recipe, clean_rows, distinct_rows
-from .i18n import lang
 
 
 ALGORITHMS = {'knn': 'KNN', 'bayes': 'Naïve Bayes', 'c45': 'Arbre C4.5', 'cart': 'Arbre CART'}
@@ -52,7 +51,18 @@ class Evaluation:
     weighted: dict[str, float]
 
 
-def evaluate(expected, predicted, classes) -> Evaluation:
+def _auc(positive: np.ndarray, scores: np.ndarray) -> float:
+    """Aire sous la courbe ROC (statistique de Mann-Whitney, ex aequo comptés pour moitié)."""
+    n_pos, n_neg = int(positive.sum()), int((~positive).sum())
+    if not n_pos or not n_neg:
+        return float('nan')
+    ranks = pd.Series(scores).rank(method='average').to_numpy()
+    return float((ranks[positive].sum() - n_pos * (n_pos + 1) / 2) / (n_pos * n_neg))
+
+
+def evaluate(expected, predicted, classes, probabilities=None) -> Evaluation:
+    """Les noms internes sont toujours en français ; l'écran les traduit à l'affichage."""
+    expected, predicted = np.asarray(expected), np.asarray(predicted)
     matrix = np.zeros((len(classes), len(classes)), dtype=int)
     np.add.at(matrix, (expected, predicted), 1)
     true_positive = matrix.diagonal()
@@ -66,18 +76,19 @@ def evaluate(expected, predicted, classes) -> Evaluation:
     recall = divide(true_positive, support)
     specificity = divide(true_negative, matrix.sum() - support)
     f1 = divide(2 * precision * recall, precision + recall)
-    if lang() == 'en':
-        scores = {'Precision': precision, 'Recall': recall, 'F1': f1, 'Specificity': specificity}
-        by_class = pd.DataFrame({'Class': classes, 'Count': support, **scores})
-    else:
-        scores = {'Précision': precision, 'Rappel': recall, 'F1': f1, 'Spécificité': specificity}
-        by_class = pd.DataFrame({'Classe': classes, 'Effectif': support, **scores})
+    scores = {'Précision': precision, 'Rappel': recall, 'F1': f1, 'Spécificité': specificity}
+    if probabilities is not None:
+        probabilities = np.asarray(probabilities, dtype=float)
+        scores['AUC'] = np.array([_auc(expected == index, probabilities[:, index]) for index in range(len(classes))])
+    by_class = pd.DataFrame({'Classe': classes, 'Effectif': support, **scores})
     accuracy = float(true_positive.sum() / matrix.sum())
-    internal_names = {'Precision': 'Précision', 'Recall': 'Rappel', 'F1': 'F1', 'Specificity': 'Spécificité'}
-    summary = {'Exactitude': accuracy,
-               **{internal_names.get(name, name): float(values.mean()) for name, values in scores.items()}}
-    weighted = {internal_names.get(name, name): float(np.average(values, weights=support))
-                for name, values in scores.items()}
+    summary = {'Exactitude': accuracy, "Taux d'erreur": 1 - accuracy,
+               **{name: float(np.nanmean(values)) if not np.isnan(values).all() else float('nan')
+                  for name, values in scores.items()}}
+    weighted = {}
+    for name, values in scores.items():
+        valid = ~np.isnan(values)
+        weighted[name] = float(np.average(values[valid], weights=support[valid])) if valid.any() and support[valid].sum() else float('nan')
     return Evaluation(matrix, by_class, summary, weighted)
 
 
@@ -112,13 +123,23 @@ class Run:
         return self.classes[np.argmax(probabilities)], pd.Series(probabilities, index=self.classes, name='Score')
 
 
-def train_models(frame: pd.DataFrame, recipe: Recipe, options: TrainOptions) -> Run:
+def _check(options: TrainOptions) -> None:
     if not options.algorithms or not set(options.algorithms).issubset(ALGORITHMS):
         raise DataError('Sélectionnez au moins un des quatre algorithmes.')
     if not 1 <= options.depth <= 24:
         raise DataError('La profondeur des arbres doit être comprise entre 1 et 24.')
-    features, labels = clean_rows(frame, recipe)
-    train, test = stratified_split(labels, options.test_percent, options.seed)
+
+
+def _make_model(key: str, options: TrainOptions):
+    if key == 'knn':
+        return KNearest(options.k)
+    if key == 'bayes':
+        return NaiveBayes()
+    return DecisionTree(key, options.depth, options.prune)
+
+
+def _fit_once(features, labels, train, test, recipe: Recipe, options: TrainOptions, classes=None, strict=True):
+    """Ajuste le prétraitement et les modèles sur train, puis les évalue sur test."""
     processor, imputed_train, y_train = Processor.fit(features.iloc[train], labels.iloc[train], recipe)
     y_test = labels.iloc[test]
     imputed_test = processor.impute(features.iloc[test])
@@ -126,9 +147,13 @@ def train_models(frame: pd.DataFrame, recipe: Recipe, options: TrainOptions) -> 
         reference = imputed_train.copy()
         reference[recipe.target] = y_train
         imputed_test, y_test = distinct_rows(imputed_test, y_test, reference)
-        if y_test.empty or not set(y_train.unique()).issubset(y_test.unique()):
+        if strict and (y_test.empty or not set(y_train.unique()).issubset(y_test.unique())):
             raise DataError('Après imputation et suppression des doublons, une classe a disparu du test. Changez la graine, la part de test ou la sélection des variables.')
-    classes, train_encoded = np.unique(y_train.to_numpy(), return_inverse=True)
+        if y_test.empty:
+            raise DataError('Un pli de validation ne contient plus aucune observation après la suppression des doublons. Réduisez le nombre de plis.')
+    if classes is None:
+        classes = np.unique(y_train.to_numpy())
+    train_encoded = np.searchsorted(classes, y_train.to_numpy())
     test_encoded = np.searchsorted(classes, y_test.to_numpy())
     native_train = processor.transform_imputed(imputed_train)
     native_test = processor.transform_imputed(imputed_test)
@@ -137,20 +162,54 @@ def train_models(frame: pd.DataFrame, recipe: Recipe, options: TrainOptions) -> 
         if not matrix_train.shape[1]:
             raise DataError('L’encodage a supprimé toutes les colonnes constantes. Choisissez le one-hot complet ou ajoutez une variable.')
     models, results = {}, {}
-    predictions = pd.DataFrame({('Actual class' if lang() == 'en' else 'Classe réelle'): y_test})
+    predictions = pd.DataFrame({'Classe réelle': y_test})
     for key in options.algorithms:
-        if key == 'knn':
-            model = KNearest(options.k)
-        elif key == 'bayes':
-            model = NaiveBayes()
-        else:
-            model = DecisionTree(key, options.depth, options.prune)
+        model = _make_model(key, options)
         x_train, x_test = (matrix_train, matrix_test) if key in ENCODED else (native_train, native_test)
         model.fit(x_train, train_encoded, len(classes))
-        predicted = model.predict_proba(x_test).argmax(axis=1)
+        probabilities = model.predict_proba(x_test)
+        predicted = probabilities.argmax(axis=1)
         models[key] = model
-        results[key] = evaluate(test_encoded, predicted, classes)
-        prediction_name = ({'knn': 'KNN', 'bayes': 'Naive Bayes', 'c45': 'C4.5 tree', 'cart': 'CART tree'}
-                           if lang() == 'en' else ALGORITHMS)[key]
-        predictions[prediction_name] = classes[predicted]
+        results[key] = evaluate(test_encoded, predicted, classes, probabilities)
+        predictions[ALGORITHMS[key]] = classes[predicted]
     return Run(processor, options, models, results, classes, tuple(y_train.index), tuple(y_test.index), predictions)
+
+
+def train_models(frame: pd.DataFrame, recipe: Recipe, options: TrainOptions) -> Run:
+    _check(options)
+    features, labels = clean_rows(frame, recipe)
+    train, test = stratified_split(labels, options.test_percent, options.seed)
+    return _fit_once(features, labels, train, test, recipe, options)
+
+
+def stratified_folds(labels: pd.Series, folds: int, seed: int) -> list[np.ndarray]:
+    """Répartit chaque classe à tour de rôle entre les plis, après un mélange reproductible."""
+    if not 2 <= folds <= len(labels):
+        raise DataError(f'Le nombre de plis doit être compris entre 2 et {len(labels)}.')
+    classes, inverse = np.unique(labels, return_inverse=True)
+    if len(classes) < 2:
+        raise DataError('Il faut au moins deux classes dans la cible après le nettoyage.')
+    rng = np.random.default_rng(seed)
+    assignment = np.empty(len(labels), dtype=int)
+    start = 0
+    for index in range(len(classes)):
+        members = rng.permutation(np.flatnonzero(inverse == index))
+        assignment[members] = (start + np.arange(len(members))) % folds
+        start = (start + len(members)) % folds
+    return [np.flatnonzero(assignment == fold) for fold in range(folds)]
+
+
+def cross_validate(frame: pd.DataFrame, recipe: Recipe, options: TrainOptions, folds: int = 5) -> pd.DataFrame:
+    """Validation croisée stratifiée à k plis : le prétraitement est réappris sur chaque lot d'apprentissage."""
+    _check(options)
+    features, labels = clean_rows(frame, recipe)
+    classes = np.unique(labels.to_numpy())
+    parts = stratified_folds(labels, folds, options.seed)
+    rows = []
+    for fold, test in enumerate(parts, 1):
+        train = np.concatenate([part for index, part in enumerate(parts, 1) if index != fold])
+        run = _fit_once(features, labels, train, test, recipe, options, classes=classes, strict=False)
+        for key, result in run.results.items():
+            rows.append({'Pli': fold, 'Modèle': key, 'Exactitude': result.summary['Exactitude'],
+                         "Taux d'erreur": result.summary["Taux d'erreur"], 'F1': result.summary['F1']})
+    return pd.DataFrame(rows)
