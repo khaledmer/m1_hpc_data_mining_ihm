@@ -168,3 +168,24 @@ class AddedEvaluationTests(unittest.TestCase):
         knn = KNearest(2)
         knn.fit(pd.DataFrame({'x': [0., 1.]}), np.array([0, 1]), 2)
         self.assertEqual(knn.predict_proba(pd.DataFrame({'x': [.9]})).argmax(), 1)
+
+
+class RocTests(unittest.TestCase):
+    def test_roc_curve_points_and_area(self):
+        from atelier.experiment import roc_curve
+        fpr, tpr = roc_curve(np.array([1, 0, 1, 0]), np.array([.9, .8, .7, .6]))
+        np.testing.assert_allclose(fpr, [0, 0, .5, .5, 1])
+        np.testing.assert_allclose(tpr, [0, .5, .5, 1, 1])
+        self.assertIsNone(roc_curve(np.array([1, 1]), np.array([.2, .3])))
+
+    def test_ties_make_one_step_and_area_matches_auc(self):
+        from atelier.experiment import roc_curve
+        positive = np.array([1, 0, 1, 0, 0])
+        scores = np.array([.5, .5, .5, .1, .1])
+        fpr, tpr = roc_curve(positive, scores)
+        np.testing.assert_allclose(fpr, [0, 1 / 3, 1])
+        result = evaluate([0, 1, 0, 1, 1], [0, 0, 0, 1, 1], ['A', 'B'],
+                          np.array([[.5, .5], [.5, .5], [.5, .5], [.1, .9], [.1, .9]]))
+        area = np.trapezoid(result.roc['A'][1], result.roc['A'][0])
+        self.assertAlmostEqual(area, result.by_class.loc[0, 'AUC'])
+        self.assertIsNotNone(result.macro_roc)

@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from .charts import confusion_table
+from .charts import comparison_bars, confusion_table, roc_chart
 from .data import DataError, index_columns
 from .experiment import ALGORITHMS, TrainOptions, cross_validate, train_models
 from .models import tree_dot, tree_lines, tree_size
@@ -221,6 +221,7 @@ def evaluation(work):
             scores = {names[name]: round(100 * value, 2) for name, value in result.summary.items() if name in names}
             comparison.append({('Modèle' if lang() == 'fr' else 'Model'): algorithm_map()[key], **scores})
         show_table(pd.DataFrame(comparison))
+        _comparison_charts(run)
     selected = st.selectbox(t('model_to_inspect'), list(run.models), format_func=algorithm_map().get)
     result = run.results[selected]
     correct = int(np.trace(result.matrix))
@@ -234,6 +235,7 @@ def evaluation(work):
         confusion_table(matrix, t('predicted_axis'), t('actual_axis'))
     else:
         show_table(matrix, index=True)
+    _roc_panel(run, selected, result)
     panel(t('metrics_by_class'))
     detail = result.by_class.copy()
     score_cols = [name for name in ['Précision', 'Rappel', 'F1', 'Spécificité', 'AUC'] if name in detail]
@@ -255,9 +257,43 @@ def evaluation(work):
                                           'Arbre CART': 'CART tree', 'Naïve Bayes': 'Naive Bayes'})
         show_table(shown, index=True)
         st.caption(t('weighted_caption'))
-    _trees_section(run)
+    _trees_section(run, selected)
     _cross_validation(work, run)
     st.button(t('enter_observation'), type='primary', icon=':material/arrow_forward:', on_click=go, args=('Prédiction',))
+
+
+def _roc_panel(run, key, result):
+    """Courbe ROC du modèle choisi : une courbe par classe (une contre les autres) avec son AUC."""
+    if not result.roc:
+        return
+    fr_ui = lang() == 'fr'
+    panel('Courbe ROC' if fr_ui else 'ROC curve',
+          'Une courbe par classe (cette classe contre les autres). Plus elle s’écarte de la diagonale, mieux le modèle sépare la classe.'
+          if fr_ui else 'One curve per class (that class against the others). The further from the diagonal, the better the class is separated.')
+    auc = dict(zip(result.by_class.iloc[:, 0].astype(str), result.by_class['AUC']))
+    st.markdown(f'**AUC macro : {fr(100 * result.summary["AUC"], 1)} %**' if fr_ui else
+                f'**Macro AUC: {fr(100 * result.summary["AUC"], 1)} %**')
+    st.caption('L’AUC est l’aire sous la courbe ROC : 100 % = séparation parfaite, 50 % = hasard.' if fr_ui
+               else 'AUC is the area under the ROC curve: 100% = perfect separation, 50% = chance.')
+    roc_chart([(name, fpr, tpr, auc.get(name)) for name, (fpr, tpr) in result.roc.items()],
+              key=f'roc_{id(run)}_{key}_{lang()}')
+
+
+def _comparison_charts(run):
+    """Barres d'exactitude et de F1, et courbes ROC moyennes de tous les modèles."""
+    fr_ui = lang() == 'fr'
+    names = algorithm_map()
+    bars = [(names[key], 100 * result.summary['Exactitude'], 100 * result.summary['F1']) for key, result in run.results.items()]
+    curves = [(names[key], *result.macro_roc, result.summary.get('AUC')) for key, result in run.results.items()
+              if result.macro_roc is not None]
+    left, right = st.columns(2)
+    with left:
+        st.markdown('**' + ('Exactitude et F1' if fr_ui else 'Accuracy and F1') + '**')
+        comparison_bars(bars, key=f'bars_{id(run)}_{lang()}')
+    with right:
+        st.markdown('**' + ('Courbes ROC (moyenne des classes)' if fr_ui else 'ROC curves (class average)') + '**')
+        if curves:
+            roc_chart(curves, key=f'roc_all_{id(run)}_{lang()}')
 
 
 def _threshold_text(run):
@@ -287,35 +323,33 @@ def _threshold_text(run):
     return describe
 
 
-def _trees_section(run):
-    """Arbres appris par C4.5 et CART, dessinés comme dans un rapport Graphviz."""
-    keys = [key for key in ('c45', 'cart') if key in run.models]
-    if not keys:
+def _trees_section(run, key):
+    """Arbre du modèle sélectionné (C4.5 ou CART), dessiné comme dans un rapport Graphviz."""
+    if key not in ('c45', 'cart') or key not in run.models:
         return
     fr_ui = lang() == 'fr'
-    panel('Arbres de décision' if fr_ui else 'Decision trees',
-          'Structure apprise par les modèles à base d’arbre.' if fr_ui else 'Structure learned by the tree-based models.')
+    name = ALGORITHMS[key].replace('Arbre ', '')
+    panel((f'Arbre de décision {name}' if fr_ui else f'Decision tree {name}'),
+          'Structure apprise par le modèle sélectionné.' if fr_ui else 'Structure learned by the selected model.')
     words = ({'samples': 'effectif', 'value': 'répartition', 'class': 'classe', 'yes': 'oui', 'no': 'non'} if fr_ui
              else {'samples': 'samples', 'value': 'value', 'class': 'class', 'yes': 'True', 'no': 'False'})
     describe = _threshold_text(run)
-    for tab, key in zip(st.tabs([ALGORITHMS[key].replace('Arbre ', '') for key in keys]), keys):
-        with tab:
-            tree = run.models[key]
-            nodes, leaves = tree_size(tree)
-            st.caption(f'{nodes} ' + ('nœuds' if fr_ui else 'nodes') + f' · {leaves} ' + ('feuilles' if fr_ui else 'leaves') +
-                       ' · ' + ('entropie (gain ratio)' if key == 'c45' else 'indice de Gini') if fr_ui else
-                       f'{nodes} nodes · {leaves} leaves · ' + ('entropy (gain ratio)' if key == 'c45' else 'Gini index'))
-            dot = tree_dot(tree, run.classes, describe, words)
-            if dot is None:
-                st.info('L’arbre est trop grand pour être dessiné. Réduisez la profondeur maximale ou consultez la version texte.'
-                        if fr_ui else 'The tree is too large to draw. Reduce the maximum depth or read the text version.')
-            else:
-                st.graphviz_chart(dot, width='stretch')
-            st.caption('Les feuilles (en vert) donnent la classe prédite ; chaque nœud indique sa règle de séparation, '
-                       'dans les unités du fichier importé.' if fr_ui else
-                       'Leaves (green) show the predicted class; each node lists its split rule in the units of the imported file.')
-            with st.expander('Version texte' if fr_ui else 'Text version'):
-                st.code('\n'.join(tree_lines(tree, run.classes, describe)), language=None)
+    tree = run.models[key]
+    nodes, leaves = tree_size(tree)
+    st.caption(f'{nodes} ' + ('nœuds' if fr_ui else 'nodes') + f' · {leaves} ' + ('feuilles' if fr_ui else 'leaves') +
+               ' · ' + ('entropie (gain ratio)' if key == 'c45' else 'indice de Gini') if fr_ui else
+               f'{nodes} nodes · {leaves} leaves · ' + ('entropy (gain ratio)' if key == 'c45' else 'Gini index'))
+    dot = tree_dot(tree, run.classes, describe, words)
+    if dot is None:
+        st.info('L’arbre est trop grand pour être dessiné. Réduisez la profondeur maximale ou consultez la version texte.'
+                if fr_ui else 'The tree is too large to draw. Reduce the maximum depth or read the text version.')
+    else:
+        st.graphviz_chart(dot, width='stretch')
+    st.caption('Les feuilles (en vert) donnent la classe prédite ; chaque nœud indique sa règle de séparation, '
+               'dans les unités du fichier importé.' if fr_ui else
+               'Leaves (green) show the predicted class; each node lists its split rule in the units of the imported file.')
+    with st.expander('Version texte' if fr_ui else 'Text version'):
+        st.code('\n'.join(tree_lines(tree, run.classes, describe)), language=None)
 
 
 def _cross_validation(work, run):

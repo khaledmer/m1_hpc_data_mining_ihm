@@ -8,7 +8,7 @@ DARK = '#163739'
 PALETTE = [MINT, '#b5a3ed', '#f3b77a', '#78b6eb', '#eba2b5', '#cedb88', '#96a9ae']
 
 
-def render(data, spec, dark=False):
+def render(data, spec, dark=False, key=None):
     muted = '#b2c9c7' if dark else '#4b6269'
     grid = '#315052' if dark else '#e3ebeb'
     config = {
@@ -18,7 +18,7 @@ def render(data, spec, dark=False):
                  'labelFontSize': 11, 'titleFontSize': 11, 'titleFontWeight': 'normal'},
     }
     st.vega_lite_chart(data, {**spec, 'background': DARK if dark else 'transparent', 'config': config},
-                       width='stretch', theme=None)
+                       width='stretch', theme=None, key=key)
 
 
 def scatter(data, x, y, groups, domain):
@@ -110,3 +110,57 @@ def confusion_table(matrix, title_x, title_y):
     st.html(f'<div style="overflow-x:auto"><table style="border-collapse:separate;width:100%;table-layout:fixed;font-size:13px">'
             f'<tr><th style="padding:6px;color:#4b6269;font-size:11px;text-align:right">{escape(title_y)} \\ {escape(title_x)}</th>{head}</tr>'
             f'{body}</table></div>')
+
+
+def roc_chart(curves, key, height=300):
+    """Courbes ROC (une par ligne de `curves`) avec la diagonale du hasard.
+
+    curves : liste de (libellé, taux de faux positifs, taux de vrais positifs, AUC ou None).
+    """
+    fr_ui = lang() == 'fr'
+    chance = 'Hasard' if fr_ui else 'Chance'
+    rows, order = [], []
+    for label, fpr, tpr, auc in curves:
+        name = f'{label} (AUC {auc:.2f})'.replace('.', ',' if fr_ui else '.') if auc == auc and auc is not None else str(label)
+        order.append(name)
+        rows += [{'fpr': float(a), 'tpr': float(b), 'courbe': name} for a, b in zip(fpr, tpr)]
+    rows += [{'fpr': 0., 'tpr': 0., 'courbe': chance}, {'fpr': 1., 'tpr': 1., 'courbe': chance}]
+    domain = [*order, chance]
+    colors = [*(PALETTE_ROC[i % len(PALETTE_ROC)] for i in range(len(order))), '#9aa8a6']
+    render(pd.DataFrame(rows), {
+        'height': height,
+        'mark': {'type': 'line', 'interpolate': 'step-after', 'strokeWidth': 2},
+        'encoding': {
+            'x': {'field': 'fpr', 'type': 'quantitative', 'scale': {'domain': [0, 1]},
+                  'title': 'Taux de faux positifs' if fr_ui else 'False positive rate'},
+            'y': {'field': 'tpr', 'type': 'quantitative', 'scale': {'domain': [0, 1]},
+                  'title': 'Taux de vrais positifs' if fr_ui else 'True positive rate'},
+            'color': {'field': 'courbe', 'type': 'nominal', 'sort': domain,
+                      'scale': {'domain': domain, 'range': colors},
+                      'legend': {'orient': 'bottom', 'title': None, 'columns': 2, 'labelFontSize': 11}},
+            'strokeDash': {'condition': {'test': f"datum.courbe == '{chance}'", 'value': [4, 4]}, 'value': [1, 0]},
+            'order': {'field': 'fpr', 'type': 'quantitative'},
+            'tooltip': [{'field': 'courbe', 'title': 'Courbe' if fr_ui else 'Curve'},
+                        {'field': 'fpr', 'title': 'FPR', 'format': '.3f'}, {'field': 'tpr', 'title': 'TPR', 'format': '.3f'}]}},
+        key=key)
+
+
+PALETTE_ROC = ['#2563eb', '#16a34a', '#f59e0b', '#9333ea', '#dc2626', '#0891b2', '#7c8f8c']
+
+
+def comparison_bars(rows, key, height=300):
+    """Barres groupées Exactitude / F1 par modèle. rows : liste de (modèle, exactitude %, F1 %)."""
+    fr_ui = lang() == 'fr'
+    names = ('Exactitude', 'F1 macro') if fr_ui else ('Accuracy', 'Macro F1')
+    data = pd.DataFrame([{'modèle': model, 'mesure': names[i], 'valeur': round(value, 2)}
+                         for model, *values in rows for i, value in enumerate(values)])
+    render(data, {
+        'height': height,
+        'mark': {'type': 'bar', 'cornerRadiusTopLeft': 3, 'cornerRadiusTopRight': 3},
+        'encoding': {
+            'x': {'field': 'modèle', 'type': 'nominal', 'sort': [r[0] for r in rows], 'axis': {'labelAngle': 0}, 'title': None},
+            'xOffset': {'field': 'mesure', 'type': 'nominal'},
+            'y': {'field': 'valeur', 'type': 'quantitative', 'scale': {'domain': [0, 100]}, 'title': '%'},
+            'color': {'field': 'mesure', 'type': 'nominal', 'scale': {'domain': list(names), 'range': ['#2563eb', '#93b4f5']},
+                      'legend': {'orient': 'bottom', 'title': None}},
+            'tooltip': [{'field': 'modèle'}, {'field': 'mesure'}, {'field': 'valeur', 'title': '%'}]}}, key=key)

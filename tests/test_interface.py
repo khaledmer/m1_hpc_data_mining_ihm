@@ -63,7 +63,27 @@ class InterfaceTest(unittest.TestCase):
             return next(h.proto.body for h in app.get('html') if '<table' in h.proto.body)
 
         knn = matrix_html()
-        self.assertEqual(len(app.get('graphviz_chart')), 2)
+        self.assertEqual(len(app.get('graphviz_chart')), 0)
         next(s for s in app.selectbox if s.label == 'Modèle à examiner').set_value('c45').run()
         self.assertNotEqual(matrix_html(), knn)
         self.assertIn('>7</td>', matrix_html())
+        self.assertEqual(len(app.get('graphviz_chart')), 1)
+        self.assertNotIn('-0.000', app.get('graphviz_chart')[0].proto.spec)
+        next(s for s in app.selectbox if s.label == 'Modèle à examiner').set_value('bayes').run()
+        self.assertEqual(len(app.get('graphviz_chart')), 0)
+
+    def test_roc_curves_for_each_model_and_comparison(self):
+        from streamlit.testing.v1 import AppTest
+        app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'app.py'), default_timeout=60).run()
+        next(b for b in app.button if b.label == 'Classification').click().run()
+        next(b for b in app.button if b.label == 'Entraîner les modèles').click().run()
+        self.assertEqual(len(app.exception), 0)
+        # comparaison : barres + ROC de tous les modèles ; modèle choisi : ROC par classe
+        charts = app.get('arrow_vega_lite_chart')
+        self.assertGreaterEqual(len(charts), 3)
+        before = [c.proto.data.SerializeToString() for c in charts]
+        next(s for s in app.selectbox if s.label == 'Modèle à examiner').set_value('c45').run()
+        self.assertEqual(len(app.exception), 0)
+        after = [c.proto.data.SerializeToString() for c in app.get('arrow_vega_lite_chart')]
+        self.assertEqual(len(after), len(before))
+        self.assertNotEqual(after, before)  # la courbe ROC par classe change avec le modèle choisi

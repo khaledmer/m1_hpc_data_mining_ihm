@@ -49,6 +49,8 @@ class Evaluation:
     by_class: pd.DataFrame
     summary: dict[str, float]
     weighted: dict[str, float]
+    roc: dict | None = None        # classe -> (taux de faux positifs, taux de vrais positifs)
+    macro_roc: tuple | None = None  # courbe moyenne des classes, sur une grille commune
 
 
 def _auc(positive: np.ndarray, scores: np.ndarray) -> float:
@@ -58,6 +60,28 @@ def _auc(positive: np.ndarray, scores: np.ndarray) -> float:
         return float('nan')
     ranks = pd.Series(scores).rank(method='average').to_numpy()
     return float((ranks[positive].sum() - n_pos * (n_pos + 1) / 2) / (n_pos * n_neg))
+
+
+def roc_curve(positive: np.ndarray, scores: np.ndarray):
+    """Courbe ROC d'une classe contre les autres : un point par seuil distinct, de (0, 0) à (1, 1)."""
+    positive = np.asarray(positive, dtype=bool)
+    n_pos, n_neg = int(positive.sum()), int((~positive).sum())
+    if not n_pos or not n_neg:
+        return None
+    order = np.argsort(-scores, kind='stable')
+    scores, positive = scores[order], positive[order]
+    last_of_tie = np.r_[np.flatnonzero(np.diff(scores)), len(scores) - 1]
+    tpr = np.r_[0., np.cumsum(positive)[last_of_tie] / n_pos]
+    fpr = np.r_[0., np.cumsum(~positive)[last_of_tie] / n_neg]
+    return fpr, tpr
+
+
+def _macro_roc(curves: dict, points: int = 101):
+    """Moyenne des taux de vrais positifs des classes sur une grille commune de faux positifs."""
+    if not curves:
+        return None
+    grid = np.linspace(0, 1, points)
+    return grid, np.mean([np.interp(grid, fpr, tpr) for fpr, tpr in curves.values()], axis=0)
 
 
 def evaluate(expected, predicted, classes, probabilities=None) -> Evaluation:
@@ -89,7 +113,14 @@ def evaluate(expected, predicted, classes, probabilities=None) -> Evaluation:
     for name, values in scores.items():
         valid = ~np.isnan(values)
         weighted[name] = float(np.average(values[valid], weights=support[valid])) if valid.any() and support[valid].sum() else float('nan')
-    return Evaluation(matrix, by_class, summary, weighted)
+    curves = None
+    if probabilities is not None:
+        curves = {}
+        for index, name in enumerate(classes):
+            curve = roc_curve(expected == index, probabilities[:, index])
+            if curve is not None:
+                curves[str(name)] = curve
+    return Evaluation(matrix, by_class, summary, weighted, curves, _macro_roc(curves) if curves else None)
 
 
 @dataclass(frozen=True)
